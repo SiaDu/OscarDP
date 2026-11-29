@@ -289,6 +289,44 @@ uv --no-cache run --no-sync python -m oscardp.stage07.review_sheet --run $s/pilo
   --previous-review $s/review_006
 ```
 
+## Pixel checks · flow_check_001, geometry_check_001, marked_windows_001, wrinkle_check_001
+
+Four explorations (scripts kept with the reports) ask whether facial signals the reviewer saw, but OpenFace AU
+missed, are in the pixels. `flow_check_001` uses landmark-aligned local optical flow: each region's flow minus the
+face-wide median. `geometry_check_001` uses OpenFace's 3D landmarks rotated into the head frame, so pose does not
+move the measure. `wrinkle_check_001` measures forehead texture. `marked_windows_001` tests windows the reviewer marked afterwards, against silent frames (by audio
+energy, since voice activity merges short pauses). Upper-face regions are compared with all frames of the track outside the window; mouth and nose
+regions only with frames of the same speech state. Labelled gaze shifts and blinks are excluded. Robust z ≥ 3 is a
+signal; this criterion was fixed before the first run.
+
+| Case | Result |
+| --- | --- |
+| 211 blink at gaze shift | Flow: upper-lid motion 14 px and 7 px at the two shifts (noise SD 0.12 px); OpenFace AU45 = 0 |
+| 213 lips pressed (held) | Flow cannot see a held state. Geometry: the only lips-closed shot; upper vermilion 4.0 vs 5.1 mm in the one other closed-mouth shot. Supportive, not conclusive |
+| 217 brow raise with a nod, "pout" | Landmark distances fail in both directions. The head-frame "pose removal" read a head raise (1474.26–1474.93) as a 3.8 mm brow raise, a false positive, and hid the reviewer's raise made while the head went down (1475.43–1476.02). Forehead wrinkle texture (vertical/horizontal gradient ratio) finds the reviewer's raise (z 4.3) and nothing in the head raise; it is uncorrelated with pitch (r 0.07) and matches OpenFace AU02 where the head is still. The marked "pout" is the mouth closing after the first word of the line |
+| 220 upper lip raise (silent) | In the marked window: mouth corners z 3.5, lips and nose wings z 2.7, peaking within 0.13 s (≈ 0.2 mm); the blind scan had flagged 1494.87. OpenFace AU10 and landmark geometry see nothing |
+| 221 smile during speech | Mouth-corner flow weak (z 2.3–2.8, against other speaking frames); no cheek raise (AU6), which fits a feigned smile |
+
+Faces are 228–292 px between the eyes (1 mm ≈ 3.6–4.6 px), so resolution is not the limit. Eyelid events, a brow
+raise (as wrinkles) and a ≈ 0.2 mm upper-lip raise are in the data, and the AU regressor misses them. OpenFace's 3D
+landmarks do not separate pitch from brow height. OpenFace depth is too noisy
+for lip protrusion. Expressions during speech need separating from articulation. The flow scoring was revised once, after the first pass showed head turns moving every region.
+
+### Pixel3DMM pilot · reports/stage05_pixel3dmm/tt12300742/pilot_001
+
+A dense FLAME fit (Pixel3DMM, run outside the repo in its own conda environment; setup and provenance in the
+report) on shot 217. Brow height on the expression-only mesh, head pitch from the fitted rotations:
+
+| Measure | 217 brow raise with head down | 217 head raise |
+| --- | --- | --- |
+| OpenFace head-frame landmarks, raw / pitch-corrected | 1.3 / 3.2 | 7.1 / 10.5 (false raise) |
+| Pixel3DMM expression-only, raw / pitch-corrected | 0.8 / **4.6** | 0.1 / 1.1 |
+| Forehead wrinkle texture | 4.3 | −0.4 |
+
+Pixel3DMM agrees with OpenFace on pitch timing (r 0.95) but recovers larger rotations, and never turns the head raise
+into a brow raise. Its expression code still absorbs some pitch (−0.11 mm/°), so the reviewer's raise appears only
+after a linear pitch correction, which assumes that brow–pitch co-variation in the shot is leakage.
+
 ## Timeline figures · figures_002
 
 `python -m oscardp.stage07.timeline_figure` draws `timeline.png/pdf` (shots, dialogue, human gaze, machine head and AU

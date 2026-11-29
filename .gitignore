@@ -16,6 +16,7 @@ __pycache__/
 /models/insightface/
 /models/stage06/
 /models/stage07/
+/models/FLAME/
 
 # Logs and temporary files
 *.log
