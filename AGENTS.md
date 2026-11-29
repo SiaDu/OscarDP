@@ -12,11 +12,16 @@ Roadmap: `docs/pipeline_overview.md`. Stage specs and prompts: `docs/`.
 | 02 Subtitles & screenplay | `oscardp.stage02` | Preflight and validator implemented; 18 films annotated with GPT |
 | 03 GPT visual annotation | prompt only | Bugonia (`tt12300742`) only |
 | 04, 04.1–04.3 Scene, character, objectives, sequence selection | prompts only | Bugonia only; assistant-authored prototypes |
-| 05 Face tracking, identity, OpenFace, events | `oscardp.stage05`, `oscardp.stage05_review` | Pilot on selected Bugonia shots |
-| 06.1 Scene layout · 06.2 In-shot head/eye · 06.3 Cross-shot gaze targets | `oscardp.stage06_1/2/3` | Pilot on Bugonia `seq_006` only; code still has seq_006-specific branches |
-| 07 Affect & acting interpretation | `oscardp.stage07` | Legacy prototype (formerly named Stage06) |
+| 05 Face tracking, identity, OpenFace, events | `oscardp.stage05`, `oscardp.stage05_review` | Pilot on selected Bugonia shots; Pixel3DMM/FLAME pilot on shot 217 (external tool) |
+| 06.1 Scene layout · 06.2 In-shot head/eye · 06.3 Cross-shot gaze targets | `oscardp.stage06_1/2/3` | Pilot on Bugonia `seq_006` only; human gaze labels (`labels_001`) are the 06.3 output; code still has seq_006-specific branches |
+| 07 Affect & acting interpretation | `oscardp.stage07` | Bugonia `seq_006` end to end: speech-gated AU/head evidence, gaze statistics, interpretation prompts v1/v2, first human review |
 
 Do not start a new stage without an explicit request.
+
+**Target structure (planned, not implemented):** film-level 01–04 run on every film; only sequences selected in 04.3
+go through sequence-level 05 measurement (audio phoneme alignment + face FLAME), 06 gaze and space, 07 decomposition
+and events, 08 interpretation; 09 release. Details in `docs/pipeline_overview.md`. Until code is moved on explicit
+request, the modules above stay authoritative.
 
 ## Data safety
 
@@ -50,6 +55,13 @@ Do not start a new stage without an explicit request.
 **Stage05** owns video-based face detection, identity and continuous measurements. Do not move these into Stage03, and do not restore deleted CV contracts or model dependencies without approval.
 
 **Stage06 vs Stage07 names.** `reports/stage06/`, `models/stage06/`, `stage06_event_preview.json` and `stage06_input_pilot.json` belong to the old acting prototype (now Stage07). Keep their names and schemas and never write into them. New gaze work uses `stage06_1/2/3` and `reports/stage06_1|2|3/`; new acting runs use `reports/stage07/`.
+
+**External tools.** Pixel3DMM runs outside the repo (`~/tools/pixel3dmm`, conda env `p3dmm`); its outputs and
+inputs live in `~/tools/pixel3dmm_work`. Never copy its code, weights or FLAME files into the repo; `models/FLAME/`
+is git-ignored. Only derived results and provenance go to `reports/`.
+
+**Local machine.** The system is version-pinned: no apt/sudo upgrades or driver changes. RAM is 15 GB: run builds and
+heavy jobs with `MAX_JOBS ≤ 3` under `systemd-run --user --scope -p MemoryMax=… nice -n 19`.
 
 **Assistant-authored evidence** (visual observations, layouts, target candidates, any GPT output) is a hypothesis, not a label or a verified release. Leave human-review fields empty for the user to fill.
 

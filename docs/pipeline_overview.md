@@ -22,9 +22,38 @@ OscarDP links movies, narrative context, character intent, observable acting, fa
 | 02 Subtitle & Screenplay Alignment | Source Preflight v1.0 and Validator v1.1.1 implemented; manual annotations available (18 movies) | GPT-6 High annotation generation remains manual. [Preflight](stage02_preflight.md) checks Stage01/SRT/PDF before annotation. Validation separately checks source integrity, annotation consistency and completeness afterwards. [Spec](stage02_spec_v1.md) · [Original Prompt v1.0](prompts/stage02_prompt_v1.txt) · [Prompt v1.1 (archived)](prompts/stage02_prompt_v1_1.txt) · [New-film Prompt v1.2](prompts/stage02_prompt_v1_2.txt) · [Validator](stage02_validation.md) |
 | 03 GPT Visual Annotation | Contract drafted; no executable pipeline | Manually inspect Early/Middle/Late frames via ChatGPT; shot-scale, camera evidence, visible people, props and visible interactions; no person/face detector or verified identity. [Spec](stage03_gpt_visual_spec_v1.md) · [Schema](schemas/stage03_gpt_visual_v1.schema.json) · [Prompt](prompts/stage03_gpt_visual_prompt_v1.md) |
 | 04 Scene & Character Context | Bugonia 04/04.1/04.2/04.3 assistant-authored prototypes; not executable full-film pipeline | Stage04 scene/character context; Stage04.1 film-level profiles; Stage04.2 full-film character scene objectives; Stage04.3 LLM Sequence Candidate Selection + explicit curation/video-QC separation. [Scene Spec](stage04_scene_context_spec_v1.md) · [04.1 Prompt](prompts/stage04_1_character_profile_prompt_v1.md) · [04.2 Prompt](prompts/stage04_2_scene_objectives_prompt_v1.md) · [04.3 Prompt](prompts/stage04_3_sequence_selection_prompt_v1.md) |
-| 05 Selected Performance Measurements | Selected-shot pilot available | Tracking, AU, head pose and camera-relative eye/gaze events; no confirmed target identities |
-| 06 Cross-shot Gaze Target Estimation | **Stage06.3 v1.0 pilot for Bugonia seq_006** | Stage06.1 rough scene layout and Stage06.2 eye/head evidence support reviewable [target candidates](stage06_3_gaze_target.md). Unknown identities and targets retain their status |
-| 07 Hierarchical Affect & Explainable Acting | **Legacy Prototype migrated from Stage06; algorithms unchanged** | Audio/visual/narrative affect states and acting interpretations now run under `oscardp.stage07`; new outputs use `reports/stage07` and Stage07 schema identifiers. Historical `reports/stage06` / `models/stage06` stay unchanged. [Stage07 pilot](stage07_prototype.md) · [Legacy description](stage06_prototype.md) |
+| 05 Selected Performance Measurements | Selected-shot pilot available; Pixel3DMM/FLAME pilot on Bugonia shot 217 | Tracking, AU, head pose and camera-relative eye/gaze events; no confirmed target identities. FLAME runs outside the repo; pilot report in `reports/stage05_pixel3dmm/` (local only) |
+| 06 Cross-shot Gaze Target Estimation | **Stage06.3 pilot for Bugonia seq_006; human gaze labels are its output** | Stage06.1 rough scene layout and Stage06.2 eye/head evidence support reviewable [target candidates](stage06_3_gaze_target.md). Unknown identities and targets retain their status |
+| 07 Hierarchical Affect & Explainable Acting | **Bugonia seq_006 end to end; first human review done** | Speech-gated AU and head evidence, gaze statistics, LLM interpretation over Stage04 context (prompts v1/v2), review sheets and timeline figures. Historical `reports/stage06` / `models/stage06` stay unchanged. [Stage07 pilot](stage07_prototype.md) · [Legacy description](stage06_prototype.md) |
+
+## Target pipeline (planned)
+
+Not implemented yet; the current modules above stay authoritative until code is moved on explicit request.
+Stages 01–04 are **film-level**: cheap, mostly text, run on every film. Stage04.3 selects sequences, and only those
+go through the **sequence-level** stages 05–08, so their cost scales with the number of selected sequences.
+
+| Scope | Stage | Does | Main method | Human step |
+| --- | --- | --- | --- | --- |
+| Film | 01 Shots | Boundaries, sampled frames | TransNetV2 | Missed-cut QC |
+| Film | 02 Dialogue & screenplay | Subtitle/screenplay alignment, speaker attribution | Current Stage02 | Speaker check |
+| Film | 03 Visual description | Shot scale, visible people, props | GPT | — |
+| Film | 04 Narrative & selection | Profiles, scene objectives, sequence selection | LLM | Selection check |
+| Sequence | 05 Measurement | **Audio:** word/phoneme forced alignment, voice activity. **Face:** tracking, identity, per-frame FLAME (expression, jaw, eyelids, eyes, head pose), texture measures; OpenFace as baseline. Continuous values only, no events | Pixel3DMM; shape shared per actor across shots, per-actor neutral calibration | Identity |
+| Sequence | 06 Gaze & space | Scene reconstruction or layout, gaze rays, gaze targets, mutual gaze / joint attention / following | Pretrained multi-view reconstruction + FLAME head and eye rotation | MOVE/HOLD labels become verification of machine proposals |
+| Sequence | 07 Decomposition & events | Lower face split into articulation, speaking style and acting; head split into speech beats, semantic gestures and gaze-driven turns; facial, head and blink events (temporal events move here) | Generic and actor-specific articulation models; region measures on the FLAME mesh; texture | Sampled event check |
+| Sequence | 08 Acting interpretation | Beats, objectives, tactics, readings | LLM over Stage04 context, Stage06 relations and Stage07 events; versioned prompts | Review; second rater on a sample |
+| — | 09 Release | Splits by film; permitted derived data only (no frames, audio, subtitle or screenplay text) | — | — |
+
+IDs chain `shot_id → track_id → frame → event_id → annotation_id`. Each stage is first run on Bugonia `seq_006`
+against the existing human labels before scaling.
+
+Order: restructure stages (old outputs stay readable) → Stage05 phoneme alignment and FLAME on all reliable
+seq_006 tracks → Stage07 decomposition and events, checked against `review_006` marks → Stage06 reconstruction and
+gaze rays, checked against `labels_001` → Stage08 interpretation v3 → more sequences and films, with double
+labelling for reliability.
+
+Moves from the current layout: Stage05.5 temporal events and `stage07.face_head` go to 07; `stage07.gaze_stats`
+goes to 06; acting interpretation becomes 08.
 
 Stage01 implements shot processing. Stage02 v1.0 annotations for 18 movies were generated externally through interactive ChatGPT GPT-6 (High thinking effort), following the linked fixed specification and prompt. Annotation Generation remains manual; the implemented Deterministic Validation CLI is `python -m oscardp.stage02 validate`. It performs Structural and Source Consistency Validation, with source SHA-256 hashes and detailed reports outside the dataset, and does not evaluate screenplay semantics or actual movie visuals. It never modifies earlier outputs or original subtitles. These JSON data files and generated reports are not committed. Stages03–04.3 have limited assistant-authored prototypes; Stage05 selected-shot and the former Stage06 acting pilot have local implementations. Stage06 gaze target estimation has a sequence-scoped Stage06.3 pilot. The historical acting code runs as Stage07 with its existing algorithms. Future stages should produce separate `StageNN_<movie_id>.json` files in the same IMDb-ID movie directory and reference stable upstream IDs without modifying earlier stages. The module and tests are now `stage07`; **Legacy Compatibility** preserves old checkpoints, historical JSON keys/reports and Stage05.5/05.6 filenames (`stage06_event_preview.json`, `stage06_input_pilot.json`). New Stage07 output files are `stage07_input.json` and `stage07_prototype.json`; stable State/Event/Shot IDs do not change.
 
