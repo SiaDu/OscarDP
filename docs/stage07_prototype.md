@@ -341,3 +341,37 @@ uv --no-cache run --no-sync python -m oscardp.stage07.timeline_figure --run $s/p
   --face-head $s/face_head_004/face_head_evidence.json --gaze-stats $s/gaze_stats_001/gaze_stats.json \
   --review $s/review_006 --cases $s/figure_cases_seq_006.json --output-dir $s/figures_002
 ```
+
+## Head-motion decomposition · head_motion_001
+
+`python -m oscardp.stage07.head_motion` classifies every head movement of every track, with no human labels as input.
+Head pose is FLAME (Stage05) where the track has a fit, otherwise OpenFace. Movements are found as in `face_head`, but
+over the whole track. Each movement goes to the first class it fits:
+
+| Class | Rule |
+| --- | --- |
+| Gaze-driven | Overlaps a Stage06.3 v2 gaze shift of the same person (0.2 s before it to 0.75 s after landing) and does not turn against it |
+| Speech beat | During own speech, shorter than 0.4 s, peak within 0.1 s of a prominent syllable: a stressed vowel of a content word, loudest third of the speaker's |
+| Gesture | Nod, shake or tilt |
+| Other | Turns, pitch shifts and short movements that fit nothing else |
+
+Prominence is needed because all stressed vowels are too dense: two thirds of Michelle's speech time lies within
+0.1 s of one. The prominent-syllable rule lowers that chance rate to 0.13.
+
+```sh
+s=reports/stage07/tt12300742; g=reports/stage06_3/tt12300742/seq_006; a=reports/stage05_audio/tt12300742/seq_006
+uv --no-cache run --no-sync python -m oscardp.stage07.head_motion --targets $g/targets_001 \
+  --direction reports/stage06_2/tt12300742/seq_006/direction_001 --flame reports/stage05_flame/tt12300742/seq_006/pilot_003 \
+  --full-sequence reports/stage06_2/tt12300742/seq_006/full_sequence_001 --alignment $a/align_003/alignment.json \
+  --audio-prepare $a/prepare_002 --labels $g/labels_001/gaze_labels.json --output-dir $s/head_motion_001
+```
+
+Bugonia seq_006: 71 movements on 20 tracks, of which 31 are gaze-driven, 2 speech beats, 26 gestures and 12 other.
+
+- **Gaze-driven.** 23 of 31 lie near a human MOVE. Of the 45 human MOVEs, 34 have a head movement nearby, and 25 of
+  those are classed gaze-driven. Eight are called gestures, mostly where Stage06 found no shift.
+- **Speech beats.** Short head movements during own speech are no closer to prominent syllables than chance: 2 of 16
+  against 0.13 expected. In this sequence speech shows up as faster head motion overall (`face_head` head style per
+  line), not as discrete beats above the 3° threshold.
+- **Gestures.** Not yet checked. 16 of the 36 rows on the review sheet (`review/head_motion_review.csv`: all gestures
+  and beats, plus 8 random others) come from the wide shot 222, where head-only OpenFace pose has glitches.
