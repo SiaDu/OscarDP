@@ -39,18 +39,22 @@ go through the **sequence-level** stages 05–08, so their cost scales with the 
 | Film | 03 Visual description | Shot scale, visible people, props | GPT | — |
 | Film | 04 Narrative & selection | Profiles, scene objectives, sequence selection | LLM | Selection check |
 | Sequence | 05 Measurement | **Audio:** word/phoneme forced alignment, voice activity. **Face:** tracking, identity, per-frame FLAME (expression, jaw, eyelids, eyes, head pose), texture measures; OpenFace as baseline. Continuous values only, no events | Pixel3DMM; shape shared per actor across shots, per-actor neutral calibration | Identity |
-| Sequence | 06 Gaze & space | Scene reconstruction or layout, gaze rays, gaze targets, mutual gaze / joint attention / following | Pretrained multi-view reconstruction + FLAME head and eye rotation | MOVE/HOLD labels become verification of machine proposals |
-| Sequence | 07 Decomposition & events | Lower face split into articulation, speaking style and acting; head split into speech beats, semantic gestures and gaze-driven turns; facial, head and blink events (temporal events move here) | Generic and actor-specific articulation models; region measures on the FLAME mesh; texture | Sampled event check |
+| Sequence | 06 Gaze & space | Scene reconstruction or layout, gaze rays, gaze targets, mutual gaze / joint attention / following | Iris position + head pose (FLAME eye rotation is unusable); dominant-direction anchor per camera setup with Stage06.1 layout bearings, no reconstruction | MOVE/HOLD labels verify machine proposals |
+| Sequence | 07 Decomposition & events | Lower face split into articulation, speaking style and acting; head split into speech beats, semantic gestures and gaze-driven turns; facial, head and blink events (temporal events move here) | Generic articulation model; region measures on the FLAME mesh; brow reported raw, pitch-corrected and as forehead wrinkle texture | Sampled event check |
 | Sequence | 08 Acting interpretation | Beats, objectives, tactics, readings | LLM over Stage04 context, Stage06 relations and Stage07 events; versioned prompts | Review; second rater on a sample |
 | — | 09 Release | Splits by film; permitted derived data only (no frames, audio, subtitle or screenplay text) | — | — |
 
 IDs chain `shot_id → track_id → frame → event_id → annotation_id`. Each stage is first run on Bugonia `seq_006`
 against the existing human labels before scaling.
 
-Order: restructure stages (old outputs stay readable) → Stage05 phoneme alignment and FLAME on all reliable
-seq_006 tracks → Stage07 decomposition and events, checked against `review_006` marks → Stage06 reconstruction and
-gaze rays, checked against `labels_001` → Stage08 interpretation v3 → more sequences and films, with double
-labelling for reliability.
+Order: Stage05 phoneme alignment and FLAME on all reliable seq_006 tracks (done) → Stage06 v2 gaze targets, checked
+against `labels_001` (done) → Stage07 decomposition and events, checked against `review_006` marks → Stage08
+interpretation v3 → more sequences and films, with double labelling for reliability. Restructuring the modules into
+this layout waits for an explicit request.
+
+Future work: actor-specific articulation models. They need more speech per actor than one sequence gives (seq_006:
+Michelle 573 phones with her own FLAME fit in 6 shots, Teddy 59 in 2), so they wait until several sequences per actor
+are measured.
 
 Moves from the current layout: Stage05.5 temporal events and `stage07.face_head` go to 07; `stage07.gaze_stats`
 goes to 06; acting interpretation becomes 08.

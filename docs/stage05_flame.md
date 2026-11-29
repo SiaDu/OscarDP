@@ -32,5 +32,8 @@ uv run python -m oscardp.stage05.flame --full-sequence reports/stage06_2/tt12300
 - **Shot 217 consistency.** The driver run matches the earlier manual run on full frames (pitch r 0.997, brow height
   r 0.956).
 
-Limits: shape is fitted per track, not shared per actor; pose still leaks into expression (see
-`reports/stage05_pixel3dmm/tt12300742/pilot_001`); small, dark or three-quarter faces can fail.
+Limits: shape is fitted per track, not shared per actor; small, dark or three-quarter faces can fail. Pose still
+leaks into expression: on 217 the brow height falls about 0.1 mm per degree of head pitch (r −0.65), so a real brow
+raise during a nod shows only after a linear pitch correction (`reports/stage05_pixel3dmm/tt12300742/pilot_001`).
+The leak does not come from the tracker's pose smoothing: lowering it from 2000 / 1000 to the expression value 50
+left pitch unchanged (r 1.000, no lag) and the coupling the same (`smoothing_check_001`).
