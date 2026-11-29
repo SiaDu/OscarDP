@@ -1,4 +1,88 @@
-# Stage06.3 v1.0 · Cross-shot Gaze Target Inference
+# Stage06.3 视线目标
+
+## v2 · 主方向锚定 + 布局方位（当前）
+
+不求机位，只用相对方向。输入为 [Stage06.2 v2](stage06_2_gaze_direction.md) 的段、角色–Track 对应和 Stage06.1 俯视布局。
+
+```sh
+seq=reports/stage06_2/tt12300742/seq_006
+base=reports/stage06_3/tt12300742/seq_006
+uv --no-cache run --no-sync python -m oscardp.stage06_3.targets \
+  --direction "$seq/direction_001" --track-mapping "$base/pilot_003/character_track_mapping.json" \
+  --layout reports/stage06_1/tt12300742/seq_006_v1_2/scene_layout.json \
+  --labels "$base/labels_001/gaze_labels.json" --output-dir "$base/targets_001"
+```
+
+1. **标定单元**：Stage06.1 的同机位组（如 217/219/221），否则单个镜头。同一角色在单元内各 HOLD 的方向按时长做
+   核密度（5°），峰值为锚点，假定是该角色的对话对象（布局里的 `facing_to`）。视线 yaw、头部 yaw、头部 pitch 各有一个锚点。
+2. **期望偏移**：在俯视布局上算出从对话对象转到其他人的带符号方位（06.1 约定：正为注视者自己的右边）。
+   摄影机在脸前方时，注视者的左边是画面右边，所以期望偏移 = −方位。seq_006 中，Michelle 看 Don 在 Teddy 左侧
+   27°（画面 +27°），Teddy 看 Don 在 Michelle 右侧 45°（画面 −45°）。
+3. **判定**：有虹膜用视线 yaw，否则用头部 yaw。取最近的期望人物，容差 15°（两人相距不足 30° 时取一半）；
+   超出为 AWAY，按偏移方向记 LEFT / RIGHT（注视者自己的方向）。头部 pitch 偏离锚点超过 15° 为 AWAY DOWN / UP，
+   LIDS 段为 AWAY DOWN_OR_CLOSED。布局里没有对话对象的角色（Don）不判定。
+4. 同一角色在镜头内的 Track 碎片按时间拼接；前后碎片目标不同时，在碎片间隙记一次转移。
+
+输出 `gaze_targets.json`（标定记录，每个注视者的段和带 from / to 的转移）。给 `--labels` 时另出 `evaluation.json`、
+README 对比表和 `figures/`（每个注视者一张：相对锚点的偏移曲线、期望人物带、人工与机器时间线）。
+
+### Bugonia seq_006（`targets_001`，对 `labels_001`）
+
+| 指标 | v2 | 之前（`pilot_007` 单元） |
+| --- | --- | --- |
+| 人工转移被找到（±0.25 s） | 33/45 | 30/45 |
+| 机器转移落在人工转移上 | 32/45 | 23/48 |
+| 转移起点 / 落点相对人工（中位） | +0.04 / −0.04 s | 含头动单元 −0.37 / +0.75 s |
+| 人物目标：覆盖率 | 0.90 | 0.23–0.29 |
+| 人物目标：准确率 | 0.93 | 0.94–1.0 |
+| 全部 HOLD（人物或 AWAY）：覆盖 / 准确 | 0.88 / 0.84 | – |
+
+按通道（四类准确率 / 覆盖）：虹膜 0.89 / 0.56，仅头部 0.74 / 0.30，LIDS 1.0 / 0.02。
+
+主要错误：
+
+- 222 Michelle（远景，仅头部）：一段 8 s 的看 Teddy 里头部 yaw 漂移约 40°，被分成 DON / LEFT。
+- 220 Teddy：整段没有看 Michelle，"主方向 = 对话对象"不成立；220 的 RIGHT 与 214 看 Michelle 在相机坐标里几乎同向，同机位标定也分不开。
+- 223 的看 Don：虹膜丢失，头只转 6°，判为 TEDDY。
+- 221 第一次看 Don 虹膜只移动 0.05 眼宽；212 的 RIGHT 落在 Don 方向附近；221 的 LEFT 落在 Teddy 容差内。
+
+局限：
+
+- "主方向 = 对话对象"是假设；不成立时整段判错（220）。
+- 期望方位来自示意布局，误差可能超过 ±10°；在中间方向上分不清"看某人"和"看向那一侧"。
+- 参数在看过本段的逐 HOLD 数值后、运行前确定，运行后没有调；但只有一个片段、一位标注者，数字偏乐观。
+
+## Human gaze labels · labels_001
+
+seq_006 的 gaze 结果用人工标签，供 Stage07 使用。机器单元只做评测。
+
+| 规则 | 说明 |
+| --- | --- |
+| 读法 | 只按时间读审核表，忽略 `unit_id` 列（审核人复用了一些行） |
+| 结构 | MOVE 在眼睛落点结束，后接同目标的 HOLD；BLINK 单列；眨眼也可作为 MOVE/HOLD 上的标记 |
+| 目标 | MICHELLE / TEDDY / DON，或表演性方向 DOWN / UP / LEFT / RIGHT / CLOSED / UNFOCUSED / ROLL（原文保留在 `form_text`，左右按注视者自己的方向） |
+| 修正 | MOVE 与同目标 HOLD 之间的空档由 HOLD 提前开始补齐；相邻同目标 HOLD 合并。每处修正写入 `corrections` |
+| 不可标 | 看不清眼睛的角色记为 `not_annotatable`（218、222 的 DON） |
+| 时间 | 正片秒，左闭右开，约 ±1 帧 |
+
+评测（`evaluation.json`，容差 ±0.25 s）：45 次人工转移中，机器 MOVE 找到 30 次，原始事件找到 37 次。
+48 个机器 MOVE 中 23 个对上转移，22 个落在人工 HOLD 内。含头部信号的 MOVE 中位比人工早 0.37 s 开始、
+晚 0.75 s 结束，因为头在眼睛落点后还在转。HOLD 目标：fused 准确率 1.0、覆盖率 0.23。
+探索性观察（未进评测）：近景里虹膜在眼眶中的横向位置能分开 TEDDY 和 DON，OpenFace 视线角度分不开；
+这是后续自动检测的方向。
+
+```sh
+base=reports/stage06_3/tt12300742/seq_006
+uv --no-cache run --no-sync python -m oscardp.stage06_3.gaze_labels \
+  --sheet "$base/pilot_006/review/units.csv" \
+  --full-sequence reports/stage06_2/tt12300742/seq_006/full_sequence_001 \
+  --units "$base/pilot_007" --output-dir "$base/labels_001" \
+  --approval "reviewer confirmed in conversation, 2026-11-27"
+```
+
+## 早期版本（v1.0–v1.4 pilot，保留复现命令）
+
+### v1.0 · Cross-shot Gaze Target Inference
 
 本次 Pilot 覆盖 Bugonia `tt12300742`、`seq_006` 的 13 个 Shot。
 角色表保存 Stage03/04、Stage05.3 匿名聚类和已检查原片帧的证据。聚类只在各自
@@ -20,7 +104,7 @@ Hold/Switch 只比较相邻、有命名目标的 Gaze-supported 段。跨镜头�
 各自剪辑边界、同一角色有视觉候选支持、同一空间布局。人物不可测的间隔单独输出
 `coverage_gaps`。时间戳为正片全局秒。旧实验性边界仍保持待审状态。
 
-## 复现
+### 复现
 
 需要仓库现有的源结果和 Pilot 已检查的原片证据包。可用新的输出目录再次运行。
 
@@ -36,7 +120,7 @@ uv --no-cache run --no-sync python -m oscardp.stage06_3 \
   --output-dir reports/stage06_3/tt12300742/seq_006/pilot_replay_001
 ```
 
-## v1.1 · Relative camera orientation
+### v1.1 · Relative camera orientation
 
 v1.1 直接复放 `pilot_001` 的 230 个区间和角色映射。新约束由实际原片帧逐项记录，
 分为同框投影顺序、相对深度、身体视角和重复构图。223 的床轴投影使用既有平面代理；
@@ -60,7 +144,7 @@ uv --no-cache run --no-sync python -m oscardp.stage06_3.orientation_pilot \
   --output-dir "$base/pilot_002_replay"
 ```
 
-## v1.2 · Event-driven Look States
+### v1.2 · Event-driven Look States
 
 每条已测 Track 独立分析。以 Stage06.2 稳定方向建立初态，逐项核对 Eye Shift、
 Weak Eye Motion、Adjustment 和头眼事件的稳定前后态。复用 Stage06.2 的 3°、
@@ -89,7 +173,7 @@ uv --no-cache run --no-sync python -m oscardp.stage06_3.look_pilot \
 PTS 样本，填写逐状态观察后再发布。正式审核入口为
 `review/<shot_id>/<track_id 的短编号>/review.md`。
 
-## v1.3 · Gaze Target Hypothesis Evaluation
+### v1.3 · Gaze Target Hypothesis Evaluation
 
 Bugonia `tt12300742` 的 `seq_006/pilot_004` 直接读取 `pilot_003/look_states.json` 的
 44 个状态和 PTS 样本。Look State 的划分、方向、QC 和 Eye Motion 均沿用冻结值。
@@ -144,7 +228,7 @@ uv --no-cache run --no-sync python -m oscardp.stage06_3.hypothesis_pilot evaluat
 Candidate Recall 检查完整候选集合。准确率–覆盖率按所有 Preferred、排除纯上下文的
 Preferred、`supported_hypothesis` 和 Selected 分别统计。没有有效人工标签时只输出标签状态。
 
-## v1.4 · Gaze timeline
+### v1.4 · Gaze timeline
 
 v1.3 的审核只看 Look State，短暂转头、瞥视、回避和测不到人脸的段落都没有进入审核表。
 v1.4 只请人标注视行为：每个镜头、每个角色一条时间线，一行表示"从 `start_s` 起看向哪里"，
@@ -178,30 +262,3 @@ uv --no-cache run --no-sync python -m oscardp.stage06_3.behavior_pilot evaluate 
 不给 `--unit-labels` 时转写 v1.3 盲审标签。审核说明见 `pilot_007/review/README.md`。
 审核人最终没有填 `pilot_007` 的时间线，而是在 `pilot_006/review/units.csv` 上直接按 MOVE/HOLD 重标，见下节。
 
-## Human gaze labels · labels_001
-
-seq_006 的 gaze 结果用人工标签，供 Stage07 使用。机器单元只做评测。
-
-| 规则 | 说明 |
-| --- | --- |
-| 读法 | 只按时间读审核表，忽略 `unit_id` 列（审核人复用了一些行） |
-| 结构 | MOVE 在眼睛落点结束，后接同目标的 HOLD；BLINK 单列；眨眼也可作为 MOVE/HOLD 上的标记 |
-| 目标 | MICHELLE / TEDDY / DON，或表演性方向 DOWN / UP / LEFT / RIGHT / CLOSED / UNFOCUSED / ROLL（原文保留在 `form_text`，左右按注视者自己的方向） |
-| 修正 | MOVE 与同目标 HOLD 之间的空档由 HOLD 提前开始补齐；相邻同目标 HOLD 合并。每处修正写入 `corrections` |
-| 不可标 | 看不清眼睛的角色记为 `not_annotatable`（218、222 的 DON） |
-| 时间 | 正片秒，左闭右开，约 ±1 帧 |
-
-评测（`evaluation.json`，容差 ±0.25 s）：45 次人工转移中，机器 MOVE 找到 30 次，原始事件找到 37 次。
-48 个机器 MOVE 中 23 个对上转移，22 个落在人工 HOLD 内。含头部信号的 MOVE 中位比人工早 0.37 s 开始、
-晚 0.75 s 结束，因为头在眼睛落点后还在转。HOLD 目标：fused 准确率 1.0、覆盖率 0.23。
-探索性观察（未进评测）：近景里虹膜在眼眶中的横向位置能分开 TEDDY 和 DON，OpenFace 视线角度分不开；
-这是后续自动检测的方向。
-
-```sh
-base=reports/stage06_3/tt12300742/seq_006
-uv --no-cache run --no-sync python -m oscardp.stage06_3.gaze_labels \
-  --sheet "$base/pilot_006/review/units.csv" \
-  --full-sequence reports/stage06_2/tt12300742/seq_006/full_sequence_001 \
-  --units "$base/pilot_007" --output-dir "$base/labels_001" \
-  --approval "reviewer confirmed in conversation, 2026-11-27"
-```

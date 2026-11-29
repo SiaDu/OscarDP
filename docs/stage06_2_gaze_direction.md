@@ -1,4 +1,47 @@
-# Stage06.2 镜头内头眼方向分析 v1.1
+# Stage06.2 镜头内视线方向
+
+## v2 · 虹膜 + 头部方向，HOLD / SHIFT 切分（当前）
+
+逐 Track 读取已有的虹膜位置（OpenFace 拟合，眼角归一化）和最新的眼部可观测 QC，不重跑模型。
+
+```sh
+seq=reports/stage06_2/tt12300742/seq_006
+uv --no-cache run --no-sync python -m oscardp.stage06_2.direction \
+  --full-sequence "$seq/full_sequence_001" --eye-qc "$seq/eye_observability_fix_001" \
+  --output-dir "$seq/direction_001"
+```
+
+| 量 | 定义 |
+| --- | --- |
+| 虹膜 x | 虹膜中心在两眼角之间的位置（0 = 画面左眼角，1 = 画面右眼角）。双眼取均值；只有一只眼时按本 Track 左右眼的中位差补偿，避免假阶跃 |
+| 视线 yaw | 156° ×（虹膜 x − 0.5）+ 0.27 × 头部 yaw |
+| 头部 yaw / pitch | OpenFace 头部朝向，相机坐标；yaw 为正指向画面右，pitch 为正指向下 |
+| 眼睑 | QC 判为闭眼、且没有一只眼睁开 |
+
+为什么这样合成：虹膜在眼角前方约 1 cm，转头时虹膜也会相对眼角移动，所以虹膜 x 近似"相对相机的视线"，
+不是"眼球在头里的转角"；头部 yaw 只补上眼角抵消掉的那一小部分。常数来自平均解剖尺寸（眼宽 30 mm、
+虹膜平面半径 11 mm、眼角中点在眼球中心前约 3 mm），没有用标签拟合。只比较同一机位内的差值，绝对值没有意义。
+
+切分规则：
+
+- 三个通道各做 3 帧中值，比较每个时刻前后各 0.25 s 的中值，差 ≥ 10° 且为局部最大时记一次转移。
+  视线 yaw 和头部 pitch 全程检测；头部 yaw 只在前后没有虹膜时使用（有虹膜时，头转而视线不变是正常的跟随）。
+- 转移从信号离开前一平台（偏离超过阶跃的 25%）开始，到进入后一平台结束。不同通道相距 ≤ 0.12 s 的转移合并。
+- 闭眼 ≥ 0.5 s 为 LIDS（低垂或闭眼），更短为眨眼；超过 0.5 s 没有任何测量为 GAP；其余为 HOLD，
+  记录各通道的中值和 IQR。
+
+输出 `direction_frames.parquet`（逐帧量和所属段）、`direction_segments.json`（每 Track 的段、转移、眨眼）和
+`README.md`。目标判断见 [Stage06.3 v2](stage06_3_gaze_target.md)。
+
+局限：
+
+- 常数是平均值，个体差异和斜视角会改变角度比例；小于约 0.06 眼宽（≈10°）的眼动检测不到。
+- 侧脸和远景没有虹膜，只剩头部 yaw；HOLD 内的头部漂移、OpenFace 偶发的姿态跳变和镜头内的摄影机运动都会造成假转移。
+- 不用 FLAME：Pixel3DMM 的眼球转动只由一个 2D 瞳孔点拟合（[stage05_flame.md](stage05_flame.md)），头部姿态只覆盖 10 个 Track。
+
+## 早期版本（v1.1–v1.4 pilot，保留复现命令）
+
+### v1.1 · 镜头内头眼方向分析
 
 Pilot 读取 Stage05.4 主模式 Parquet、帧状态、Track 汇总及同源 Stage05.5 事件。
 Stage04.3 提供选段镜头列表，Stage04 的单一人物候选可与同镜头单一 corrected
@@ -57,7 +100,7 @@ Gaze 只补充种子。双眼局部运动差与抖动门槛写入 JSON。净变�
 uv --no-cache run --no-sync python -m pytest tests/test_stage06_2.py
 ```
 
-## v1.2 · Eye Position 与稳定方向
+### v1.2 · Eye Position 与稳定方向
 
 复用上面的命令，把输出改为 `pilot_003`，并增加
 `--eye-position --track-id shot_000217_track_001`。保留 `--review-frames`
@@ -78,7 +121,7 @@ OpenFace 的每眼局部 0–7 点属于虹膜拟合轮廓（见源码
 `motion_events.json` 中供对照。代表帧是未来复核或估计器调用清单，
 没有执行新模型或测速。Pilot 保留原约 24 FPS。
 
-## MediaPipe Iris 同帧对照
+### MediaPipe Iris 同帧对照
 
 使用已安装的 `stage06-iris` 环境和本地 `models/mediapipe/face_landmarker.task`。
 复用上面命令中的六组 Stage04/05 路径，入口换成
@@ -90,7 +133,7 @@ OpenFace 的每眼局部 0–7 点属于虹膜拟合轮廓（见源码
 Face Landmarker IMAGE 模式。叠图的琥珀色为 MediaPipe，青色为 OpenFace。
 输出 `review.md` 的数值表自动生成，实际原片判读需另行记录。
 
-## v1.3 · MediaPipe 眼位时间线
+### v1.3 · MediaPipe 眼位时间线
 
 使用 `oscardp.stage06_2.mediapipe_pilot`，沿用上面同帧对照的模型和六组
 Stage04/05 输入参数。另加 `--shot-id shot_000217`，并把输出根改为
@@ -113,7 +156,7 @@ QC 检查跟踪关联、眼顺序、眼裂开度、虹膜中心是否落在眼�
 与双眼水平同向检查。缺失或眼支持改变切断比较，单眼候选不能视作双眼确认。
 代表帧可定期复核长稳定段，计时包括解码、推理和制图，没有运行替代 Gaze 模型。
 
-## v1.4 · 独立证据、弱眼动与定期代表帧
+### v1.4 · 独立证据、弱眼动与定期代表帧
 
 只从 v1.3 的三个 Parquet 和对应 JSON 重放。无需安装或启动模型，也不解码原片。
 
@@ -136,7 +179,7 @@ uv --no-cache run --no-sync python -m oscardp.stage06_2.evidence_replay \
   否则优先用多模态帧。保存可用和不可用模态，明显闭合和跟踪失败不作代表；
   无合格帧的窗口记为 missing。所有文件写入新目录。
 
-## Bugonia seq_006 全段补齐
+### Bugonia seq_006 全段补齐
 
 十三镜头以 Stage04.3 列表为准。211、214、217 的 v1.4 原件和 v1.3 逐帧表
 直接复用；保留实验性纠偏待审状态。新增镜头用原 Stage01 边界。本批先以原分辨率
@@ -205,7 +248,7 @@ uv --no-cache run --no-sync python -m oscardp.stage06_2.full_sequence \
 汇总按正片 PTS 排列，保留旧纠偏与原 Stage01 边界之间可能的单帧重叠，
 不跨剪辑或 Track 合并角速度、事件或身份。同框 Track 数不等于人数。
 
-## Eye Observability & Blink QC 修正
+### Eye Observability & Blink QC 修正
 
 从全段已有逐帧结果回放，按 Track、行号和正片 PTS 核对 Stage05 原画面眼角。
 每眼分别记录睁眼、闭眼、不可观测或证据不足。原画面眼角距离至少 10 px；

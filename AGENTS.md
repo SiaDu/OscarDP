@@ -13,7 +13,7 @@ Roadmap: `docs/pipeline_overview.md`. Stage specs and prompts: `docs/`.
 | 03 GPT visual annotation | prompt only | Bugonia (`tt12300742`) only |
 | 04, 04.1–04.3 Scene, character, objectives, sequence selection | prompts only | Bugonia only; assistant-authored prototypes |
 | 05 Face tracking, identity, OpenFace, events | `oscardp.stage05`, `oscardp.stage05_review` | Pilot on selected Bugonia shots; Pixel3DMM/FLAME pilot on shot 217 (external tool) |
-| 06.1 Scene layout · 06.2 In-shot head/eye · 06.3 Cross-shot gaze targets | `oscardp.stage06_1/2/3` | Pilot on Bugonia `seq_006` only; human gaze labels (`labels_001`) are the 06.3 output; code still has seq_006-specific branches |
+| 06.1 Scene layout · 06.2 In-shot head/eye · 06.3 Cross-shot gaze targets | `oscardp.stage06_1/2/3` | Pilot on Bugonia `seq_006` only. v2: iris + head direction (`stage06_2.direction`) and dominant-direction targets (`stage06_3.targets`), scored on human labels `labels_001`, which stay the Stage07 input; older pilot modules have seq_006-specific branches |
 | 07 Affect & acting interpretation | `oscardp.stage07` | Bugonia `seq_006` end to end: speech-gated AU/head evidence, gaze statistics, interpretation prompts v1/v2, first human review |
 
 Do not start a new stage without an explicit request.
