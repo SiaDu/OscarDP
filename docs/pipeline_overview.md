@@ -24,7 +24,7 @@ OscarDP links movies, narrative context, character intent, observable acting, fa
 | 04 Scene & Character Context | Bugonia 04/04.1/04.2/04.3 assistant-authored prototypes; not executable full-film pipeline | Stage04 scene/character context; Stage04.1 film-level profiles; Stage04.2 full-film character scene objectives; Stage04.3 LLM Sequence Candidate Selection + explicit curation/video-QC separation. [Scene Spec](stage04_scene_context_spec_v1.md) · [04.1 Prompt](prompts/stage04_1_character_profile_prompt_v1.md) · [04.2 Prompt](prompts/stage04_2_scene_objectives_prompt_v1.md) · [04.3 Prompt](prompts/stage04_3_sequence_selection_prompt_v1.md) |
 | 05 Selected Performance Measurements | Selected-shot pilot available; Pixel3DMM/FLAME pilot on Bugonia shot 217 | Tracking, AU, head pose and camera-relative eye/gaze events; no confirmed target identities. FLAME runs outside the repo; pilot report in `reports/stage05_pixel3dmm/` (local only) |
 | 06 Cross-shot Gaze Target Estimation | **Bugonia seq_006 pilot: v2 machine targets; human gaze labels stay the Stage07 input** | Stage06.2 v2 cuts iris + head direction into HOLD/SHIFT; [Stage06.3 v2](stage06_3_gaze_target.md) anchors each camera setup on the dominant direction and places other people by Stage06.1 layout bearings (person-target coverage 0.90, accuracy 0.93 against `labels_001`). Unknown identities and targets retain their status |
-| 07 Hierarchical Affect & Explainable Acting | **Bugonia seq_006 end to end; first human review done** | Speech-gated AU and head evidence, gaze statistics, LLM interpretation over Stage04 context (prompts v1/v2), review sheets and timeline figures. Historical `reports/stage06` / `models/stage06` stay unchanged. [Stage07 pilot](stage07_prototype.md) · [Legacy description](stage06_prototype.md) |
+| 07 Hierarchical Affect & Explainable Acting | **Bugonia seq_006 end to end; first human review done** | Speech-gated AU and head evidence, gaze statistics, LLM interpretation over Stage04 context (prompts v1/v2), review sheets and timeline figures. Head-motion decomposition, generic articulation (ARTalk) and FLAME face events (brow raw, pitch-corrected and as wrinkles) checked against the review marks. Historical `reports/stage06` / `models/stage06` stay unchanged. [Stage07 pilot](stage07_prototype.md) · [Legacy description](stage06_prototype.md) |
 
 ## Target pipeline (planned)
 
@@ -48,7 +48,8 @@ IDs chain `shot_id → track_id → frame → event_id → annotation_id`. Each 
 against the existing human labels before scaling.
 
 Order: Stage05 phoneme alignment and FLAME on all reliable seq_006 tracks (done) → Stage06 v2 gaze targets, checked
-against `labels_001` (done) → Stage07 decomposition and events, checked against `review_006` marks → Stage08
+against `labels_001` (done) → Stage07 decomposition and events, checked against `review_006` marks (done; events
+await a sampled human check) → Stage08
 interpretation v3 → more sequences and films, with double labelling for reliability. Restructuring the modules into
 this layout waits for an explicit request.
 

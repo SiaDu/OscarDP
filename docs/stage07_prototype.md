@@ -413,3 +413,81 @@ Bugonia seq_006, Michelle (1008 own-speech frames, 6 shots):
 - `articulation_001` is the same comparison without the shifted control.
 
 FaceFormer was meant as a second model, but its VOCASET weights on Google Drive no longer download automatically.
+
+## Face regions and events · face_regions_001, face_events_004
+
+`python -m oscardp.stage07.face_regions` measures face regions on every FLAME track. `python -m oscardp.stage07.face_events`
+cuts events from them, adds the `head_motion` movements and checks both against the reviewer's marks. Geometry uses
+68 FLAME landmarks on a mean-shape head with no head rotation, for the Pixel3DMM fits and for the ARTalk prediction
+(`flame_landmarks_runner.py`, `artalk` env). They reproduce `articulation_002`'s mouth measures to 1e-5 mm.
+
+| Measure | Definition |
+| --- | --- |
+| Eyelid | FLAME eyelid value, mean of both eyes; higher is more closed |
+| Brow, raw | Brows (19/20/23/24) above the eye corners, mm |
+| Brow, pitch-corrected | Raw minus the track's linear fit on head pitch |
+| Forehead wrinkles | Mean \|Gy\| / mean \|Gx\| in a patch above the brows, on frames aligned to the track's middle frame (pixels) |
+| Corner lift, upper lip, lip thickness, protrusion | mm on the mesh; during own speech also as the residual after ARTalk (per-actor lag, offset, gain) |
+
+| Event step | Rule |
+| --- | --- |
+| Baseline | Rolling median ±1 s, within runs of one speech state |
+| Speech | Mouth channels use the residual during own speech and the raw value outside it; frames within 0.2 s of a word edge are skipped |
+| Threshold | Peak ≥ max(floor, 3 × noise), extent to half of it (as for head movements). Noise is the robust SD of the track's excursions per speech state |
+| Duration | ≥ 0.2 s, mouth during speech ≥ 0.3 s; lid closures ≥ 2 frames, ≥ 0.5 s is `eyes_closed` |
+| Kinds | blink, eyes_closed, lid_raise; brow_raise, brow_lower; lip_corner_raise, lip_corner_depress; upper_lip_raise; lip_press; lip_protrude |
+| Wrinkles | Only where the eyes are ≥ 150 px apart; 214 is skipped because hair covers the patch (`face_regions_001/patches`) |
+
+The marks (`reports/stage07/tt12300742/event_marks_seq_006.json`) are the reviewer's observations from `review_006`,
+`marked_windows_001` and the wrinkle check, put into time windows by the assistant (word windows from MFA). A present
+mark is found when an event of the matching kind lies within 0.25 s of its window.
+
+```sh
+s=reports/stage07/tt12300742; a=reports/stage05_audio/tt12300742/seq_006
+uv --no-cache run --no-sync python -m oscardp.stage07.face_regions --flame reports/stage05_flame/tt12300742/seq_006/pilot_003 \
+  --articulation-run $s/articulation_predict_001 --alignment $a/align_003/alignment.json --output-dir $s/face_regions_001
+uv --no-cache run --no-sync python -m oscardp.stage07.face_events --regions $s/face_regions_001 --head-motion $s/head_motion_001 \
+  --targets reports/stage06_3/tt12300742/seq_006/targets_001 --alignment $a/align_003/alignment.json \
+  --marks $s/event_marks_seq_006.json --skip-wrinkle shot_000214_track_001 \
+  --skip-wrinkle-reason "hair covers the forehead patch (face_regions_001/patches)" --output-dir $s/face_events_004
+```
+
+Bugonia seq_006 has 106 face events on 10 tracks (1.38 track-minutes, 78 review rows) and 71 head movements. Present
+marks found: 9 of 14. Absent marks clean: 2 of 3.
+
+| Mark | Result |
+| --- | --- |
+| 211 blink at the shift to Don | Found (eyelid z 4.3) |
+| 211 blink at the return | Missed (z 1.5): the lid level steps with the gaze rather than peaking |
+| 212 Teddy closes his eyes | Found, as a 0.46 s closure (just under `eyes_closed`) |
+| 213 lips pressed (held) | Supported: thinnest lips of Michelle's 7 shots, 14.7 mm against 15.5–16.2 mm |
+| 217 brow raise with head down | Found on pitch-corrected (z 3.9) and wrinkles (z 5.9); raw z 2.7 |
+| 217 head down in the pause | Found: nods at both ends of the pause |
+| 217 slight pout (reviewer unsure) | Not found (protrusion z 2.7); fits the reviewer's doubt that the mouth was closing |
+| 219 slight shaking on "governor" | Weak: only a turn and a 3° beat; continuous shaking stays under 3° |
+| 221 brow raise and tilt on "absolutely" | Found on raw and pitch-corrected; wrinkles z 3.0. The tilt is the roll inside a gaze-driven movement |
+| 221 head motion on "for you to consider here" | Missed: no movement ≥ 3° |
+| 221 slight nod on "not in charge" | Found only at the edge: a nod 0.16 s after the words |
+| 221 smile on "you are" (speaking) | Missed: corner residual z 2.3 |
+| 223 repeated half-blinks | Missed: no eyelid events in the whole track; the eyes are 72 px apart |
+| 220 Teddy upper-lip raise | Missed: z 2.2 (about 0.2 mm in the flow check) |
+| 217 head raise is not a brow raise | Clean on all three brow channels |
+| 217 eyes stay open | Clean |
+| 211 no disgust cluster | Raw brow reports a lowering where the head pitches (brow–pitch r −0.87 in this track); pitch-corrected and wrinkles are clean |
+
+Brow three ways: pitch-corrected height is right in all four brow cases; raw height fails when the head pitches;
+wrinkles catch the raise made with a nod but are weaker elsewhere. 8 of the 10 wrinkle events overlap a head
+movement, so head turns also move the texture.
+
+Limits:
+- The marks are few and came from one reviewer. They were also used to choose the noise rule, so they are not an
+  independent test.
+- Smiles and lip raises during speech sit under the residual noise of generic articulation.
+- FLAME eyelids do not resolve partial blinks on small faces.
+- No event has been checked by a person yet: `face_events_004/review/face_events_review.csv`.
+
+Development runs:
+- `face_events_001` took noise from the excursions but kept only frames above the threshold.
+- `face_events_002` took noise from frame-to-frame jitter. That jitter is 2–5 times smaller than the FLAME fit's
+  wobble at event time scales, so it gave 401 events and broke every absent mark.
+- `face_events_003` is the current rule without the closest-approach z.

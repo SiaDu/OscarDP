@@ -35,6 +35,13 @@ RUNNER = Path(__file__).with_name("artalk_runner.py")
 EMBEDDING = "src/pixel3dmm/preprocessing/MICA/data/FLAME2020/landmark_embedding.npy"
 
 
+def env_command(args, script):
+    """Run a bash script in the external conda env, under a memory cap and at low priority."""
+    return ["systemd-run", "--user", "--scope", "--quiet", "-p", f"MemoryMax={args.memory_max}",
+            "-p", "MemorySwapMax=0", "nice", "-n", "19", str(args.conda), "run", "--no-capture-output",
+            "-n", args.env, "bash", "-c", script]
+
+
 def predict(args):
     output = args.output_dir
     if output.exists() or output.is_symlink():
@@ -56,11 +63,8 @@ def predict(args):
             (f"python {RUNNER} --audio {(args.audio_prepare / 'sequence.wav').resolve()} "
              f"--styles {' '.join(args.styles)} --embedding {(args.pixel3dmm / EMBEDDING).resolve()} "
              f"--fits {fits.resolve()} --repeat 2 --out {(staged / 'artalk.npz').resolve()}")])
-        command = ["systemd-run", "--user", "--scope", "--quiet", "-p", f"MemoryMax={args.memory_max}",
-                   "-p", "MemorySwapMax=0", "nice", "-n", "19", str(args.conda), "run", "--no-capture-output",
-                   "-n", args.env, "bash", "-c", script]
         with (staged / "artalk.log").open("x") as log:
-            done = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=False)
+            done = subprocess.run(env_command(args, script), stdout=log, stderr=subprocess.STDOUT, check=False)
         if done.returncode:
             kept = output.parent / f"{output.name}.failed.log"
             shutil.copy(staged / "artalk.log", kept)
