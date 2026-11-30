@@ -375,3 +375,41 @@ Bugonia seq_006: 71 movements on 20 tracks, of which 31 are gaze-driven, 2 speec
   line), not as discrete beats above the 3° threshold.
 - **Gestures.** Not yet checked. 16 of the 36 rows on the review sheet (`review/head_motion_review.csv`: all gestures
   and beats, plus 8 random others) come from the wide shot 222, where head-only OpenFace pose has glitches.
+
+## Generic articulation · articulation_002
+
+`python -m oscardp.stage07.articulation` asks how much of the measured mouth motion a speech-driven model predicts.
+ARTalk (MIT code, trained on TFHP: 588 speakers, 26.5 h of talking video) runs outside the repo
+(`~/tools/artalk`, conda env `artalk`) and predicts FLAME expression and jaw at 25 fps from the sequence audio. Its
+FLAME file is identical to FLAME 2020 (largest difference 3e-8). Both sources are compared as geometry: lip aperture,
+mouth width, lip protrusion and jaw drop in mm, on a mean-shape FLAME mesh with no head rotation. The prediction is
+deterministic and is averaged over nine style clips (`default`, `natural_0`–`7`). Only frames where the visible
+character is speaking count, as given by the MFA word spans.
+
+```sh
+s=reports/stage07/tt12300742; a=reports/stage05_audio/tt12300742/seq_006
+uv --no-cache run --no-sync python -m oscardp.stage07.articulation predict \
+  --flame reports/stage05_flame/tt12300742/seq_006/pilot_003 --audio-prepare $a/prepare_002 \
+  --output-dir $s/articulation_predict_001
+uv --no-cache run --no-sync python -m oscardp.stage07.articulation compare --run $s/articulation_predict_001 \
+  --alignment $a/align_003/alignment.json --output-dir $s/articulation_002
+```
+
+Bugonia seq_006, Michelle (1008 own-speech frames, 6 shots):
+
+| Measure | r | Per shot | r, prediction shifted 3–5 s | Gain |
+| --- | --- | --- | --- | --- |
+| Lip aperture | 0.62 | 0.58–0.73 | −0.07 | 1.73 |
+| Mouth width | 0.49 | 0.35–0.82 | −0.05 | 1.07 |
+| Lip protrusion | 0.53 | 0.24–0.75 | 0.01 | 1.15 |
+| Jaw drop | 0.43 | 0.56–0.74 | 0.00 | 1.24 |
+
+- The best lag is 0.02–0.04 s. With the prediction shifted off the speech, the correlation drops to zero, so the
+  match is frame by frame, not just speech against pause.
+- Per-shot correlations are higher than pooled ones because each shot has its own mouth baseline.
+- The gain is the actor's speaking style: Michelle opens her lips 1.7 times as far as the model's average speaker.
+- The residual (`articulation_frames.parquet`) is what acting and style leave once generic articulation is removed.
+- Teddy has 118 frames in two shots. His shifted controls swing by ±0.3, so his numbers are not reliable.
+- `articulation_001` is the same comparison without the shifted control.
+
+FaceFormer was meant as a second model, but its VOCASET weights on Google Drive no longer download automatically.

@@ -57,7 +57,8 @@ request, the modules above stay authoritative.
 **Stage06 vs Stage07 names.** `reports/stage06/`, `models/stage06/`, `stage06_event_preview.json` and `stage06_input_pilot.json` belong to the old acting prototype (now Stage07). Keep their names and schemas and never write into them. New gaze work uses `stage06_1/2/3` and `reports/stage06_1|2|3/`; new acting runs use `reports/stage07/`.
 
 **External tools.** Pixel3DMM runs outside the repo (`~/tools/pixel3dmm`, conda env `p3dmm`); its outputs and
-inputs live in `~/tools/pixel3dmm_work`. Never copy its code, weights or FLAME files into the repo; `models/FLAME/`
+inputs live in `~/tools/pixel3dmm_work`. ARTalk (generic articulation) runs from `~/tools/artalk` in conda env `artalk`
+(Python 3.12, PyTorch 2.4.1, prebuilt pytorch3d); its weights stay in that checkout. Never copy its code, weights or FLAME files into the repo; `models/FLAME/`
 is git-ignored. Only derived results and provenance go to `reports/`.
 
 **Local machine.** The system is version-pinned: no apt/sudo upgrades or driver changes. RAM is 15 GB: run builds and
