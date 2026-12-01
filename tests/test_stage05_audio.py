@@ -78,3 +78,16 @@ def test_text_is_normalised_for_the_aligner():
     assert audio.for_aligner("I am here. OK.") == "I am here. OK."
     assert [audio.number_words(n) for n in (7, 20, 105, 2026)] == [
         "seven", "twenty", "one hundred five", "two thousand twenty-six"]
+
+
+def test_cues_from_stage02_clip_to_span_and_need_one_speaker():
+    from oscardp.stage02.srt import Cue
+    stage02 = {"shots": [{"dialogue": [{"srt_indices": [1], "speaker": "TEDDY"},
+                                       {"srt_indices": [2], "speaker": "TEDDY"},
+                                       {"srt_indices": [2], "speaker": "DON"},
+                                       {"srt_indices": [3], "speaker": "MICHELLE", "voice_overlap": True}]}]}
+    srt = [Cue(1, 9., 11., "Hello\nthere"), Cue(2, 11., 12., "Both"), Cue(3, 12., 13., "Over"), Cue(4, 20., 21., "Out")]
+    cues = audio.cues_from_stage02(stage02, srt, 10., 15.)
+    assert [(c["cue_id"], c["speaker"], c["start"], c["text"]) for c in cues] == [
+        ("srt_000001", "TEDDY", 10., "Hello there"), ("srt_000002", "Unknown", 11., "Both"),
+        ("srt_000003", "Unknown", 12., "Over")]

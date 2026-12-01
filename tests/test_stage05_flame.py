@@ -47,3 +47,15 @@ def test_collect_maps_checkpoints_to_source_frames(tmp_path):
     assert rows[0]["head_pitch_deg"] == pytest.approx(10., abs=1e-4) and shape.shape == (300,)
     with pytest.raises(ValueError, match="fitted frames"):
         fl.collect(tmp_path, frames[:1], "shot_1", "shot_1_track_001", "ANNA")
+
+
+def test_measurement_timeline_lists_tracks_per_shot(tmp_path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    rows = [{"shot_id": "shot_2", "track_id": "shot_2_track_001"}, {"shot_id": "shot_1", "track_id": "shot_1_track_002"},
+            {"shot_id": "shot_1", "track_id": "shot_1_track_001"}, {"shot_id": "shot_1", "track_id": "shot_1_track_001"}]
+    pq.write_table(pa.Table.from_pylist(rows), tmp_path / "frame_features.parquet")
+    timeline = fl.measurement_timeline(tmp_path, "tt0", "seq_x")
+    assert [(s["shot_id"], [t["track_id"] for t in s["tracks"]]) for s in timeline["shots"]] == [
+        ("shot_1", ["shot_1_track_001", "shot_1_track_002"]), ("shot_2", ["shot_2_track_001"])]
+    assert fl.track_source(timeline, "shot_2_track_001") == ("shot_2", tmp_path / "frame_features.parquet")

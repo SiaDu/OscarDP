@@ -438,9 +438,12 @@ def run(args):
     regions = read(args.regions / "regions.json")
     frames_by_track = load_frames(args.regions / "regions_frames.parquet")
     speech = own_speech(read(args.alignment))
-    targets = read(args.targets / "gaze_targets.json")
-    shifts = {tid: looker["shifts"] for looker in targets["lookers"] for tid in looker["tracks"]}
-    heads = head_events(read(args.head_motion / "head_motion.json"))
+    shifts, heads = {}, []
+    if args.targets:
+        targets = read(args.targets / "gaze_targets.json")
+        shifts = {tid: looker["shifts"] for looker in targets["lookers"] for tid in looker["tracks"]}
+    if args.head_motion:
+        heads = head_events(read(args.head_motion / "head_motion.json"))
     traces = {}
     events, noise = face_events(frames_by_track, regions, speech, shifts, heads, set(args.skip_wrinkle), traces)
     events += heads
@@ -456,8 +459,10 @@ def run(args):
                           "skip_wrinkle": {t: args.skip_wrinkle_reason for t in args.skip_wrinkle}},
            "noise": noise, "head_event_count": len(heads), "summary": summary(events, frames_by_track),
            "events": events}
-    sources = [("regions", args.regions / "regions_frames.parquet"), ("alignment", args.alignment),
-               ("targets", args.targets / "gaze_targets.json"), ("head_motion", args.head_motion / "head_motion.json")]
+    sources = [("regions", args.regions / "regions_frames.parquet"), ("alignment", args.alignment)]
+    sources += [("targets", args.targets / "gaze_targets.json")] if args.targets else []
+    sources += [("head_motion", args.head_motion / "head_motion.json")] if args.head_motion else []
+    doc["inputs_missing"] = [n for n, a in (("gaze shifts", args.targets), ("head movements", args.head_motion)) if not a]
     if args.marks:
         doc["evaluation"] = evaluate(read(args.marks), events, frames_by_track, traces)
         sources.append(("marks", args.marks))
@@ -482,8 +487,8 @@ def run(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--regions", required=True, type=Path, help="face_regions run")
-    parser.add_argument("--head-motion", required=True, type=Path, help="head_motion run")
-    parser.add_argument("--targets", required=True, type=Path, help="Stage06.3 v2 targets run (gaze shifts)")
+    parser.add_argument("--head-motion", type=Path, help="head_motion run; without it no head events")
+    parser.add_argument("--targets", type=Path, help="Stage06.3 v2 targets run (gaze shifts); without it no gaze flags")
     parser.add_argument("--alignment", required=True, type=Path, help="Stage05 audio alignment.json")
     parser.add_argument("--marks", type=Path, help="reviewer marks JSON, for evaluation only")
     parser.add_argument("--skip-wrinkle", nargs="*", default=[], help="tracks whose forehead patch failed QC")

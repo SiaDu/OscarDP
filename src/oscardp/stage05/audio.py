@@ -58,6 +58,37 @@ def cues_in(stage07_input):
              "end": s["end"], "text": " ".join(s["text"].split())} for s in stage07_input["subtitles"]]
 
 
+def cues_from_stage02(stage02, srt_cues, start, end):
+    """SRT cues overlapping [start, end), clipped to it; speaker from Stage02 when one speaker owns the cue
+    (the rule Stage07 inputs use), otherwise Unknown."""
+    speakers = {}
+    for shot in stage02["shots"]:
+        for d in shot["dialogue"]:
+            for idx in d["srt_indices"]:
+                speakers.setdefault(idx, set()).add(None if d.get("voice_overlap") else d["speaker"])
+    out = []
+    for c in srt_cues:
+        if min(end, c.end) > max(start, c.start):
+            names = speakers.get(c.index, {None})
+            out.append({"cue_id": f"srt_{c.index:06d}", "speaker": (next(iter(names)) if len(names) == 1 else None)
+                        or "Unknown", "start": max(start, c.start), "end": min(end, c.end),
+                        "text": " ".join(c.text.split())})
+    return out
+
+
+def sequence_input(args):
+    """(movie_id, start, end, cues, source) from a Stage07 run, or from Stage02 + SRT and an explicit span."""
+    if args.stage07_run:
+        inp = read(args.stage07_run / "stage07_input.json")
+        return inp["movie_id"], inp["start"], inp["end"], cues_in(inp), str(args.stage07_run / "stage07_input.json")
+    from oscardp.stage02.srt import parse_srt
+    stage02 = read(args.stage02)
+    srt = args.srt or args.video.with_suffix(".srt")
+    start, end = args.span
+    cues = cues_from_stage02(stage02, parse_srt(srt.read_text(encoding="utf-8-sig")).cues, start, end)
+    return stage02["movie_id"], start, end, cues, {"stage02": str(args.stage02), "srt": str(srt)}
+
+
 def words_for_cues(cues, words, offset):
     """Assign each Whisper word (seconds from `offset`) to the cue containing its midpoint; a word between cues goes
     to the nearest cue within CUE_PAD_S."""
@@ -126,9 +157,7 @@ def prepare(args):
     out = args.output_dir
     if out.exists():
         raise FileExistsError(out)
-    inp = read(args.stage07_run / "stage07_input.json")
-    cues = cues_in(inp)
-    start, end = inp["start"], inp["end"]
+    movie_id, start, end, cues, source = sequence_input(args)
     out.mkdir(parents=True)
     wav = out / "sequence.wav"
     cut_audio(args.video, start, end, wav)
@@ -149,8 +178,8 @@ def prepare(args):
                              "end_s": f"{c['end']:.3f}", "subtitle_text": c["text"], "whisper_text": by_cue[c["cue_id"]],
                              "verified_text": by_cue[c["cue_id"]], "checked": "", "notes": ""})
     (out / "audio_prepare.json").write_text(json.dumps({
-        "schema_version": VERSION, "movie_id": inp["movie_id"], "start": start, "end": end, "video": str(args.video),
-        "stage07_input": str(args.stage07_run / "stage07_input.json"), "whisper_model": args.whisper_model,
+        "schema_version": VERSION, "movie_id": movie_id, "start": start, "end": end, "video": str(args.video),
+        "cue_source": source, "whisper_model": args.whisper_model,
         "cues": len(cues), "words": len(words)}, indent=1))
     print(f"{len(cues)} cues, {len(words)} Whisper words → {out / 'transcript_review.csv'}")
 
@@ -217,7 +246,11 @@ def main():
     parser.add_argument("--memory-max", default="8G")
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("prepare", help="cut audio, run Whisper, write the transcript review sheet")
-    p.add_argument("--stage07-run", required=True, type=Path, help="prepared Stage07 run (sequence span and cues)")
+    src = p.add_mutually_exclusive_group(required=True)
+    src.add_argument("--stage07-run", type=Path, help="prepared Stage07 run (sequence span and cues)")
+    src.add_argument("--stage02", type=Path, help="Stage02 JSON (cue speakers); needs --span")
+    p.add_argument("--span", nargs=2, type=float, metavar=("START", "END"), help="movie seconds, with --stage02")
+    p.add_argument("--srt", type=Path, help="subtitle file, default: the video path with .srt")
     p.add_argument("--video", required=True, type=Path)
     p.add_argument("--output-dir", required=True, type=Path)
     p.add_argument("--asr-env", default="asr")
@@ -230,6 +263,8 @@ def main():
     a.add_argument("--acoustic-model", default="english_us_arpa")
     a.add_argument("--g2p-model", default="english_us_arpa", help="pronunciations for words not in the dictionary")
     args = parser.parse_args()
+    if args.command == "prepare" and args.stage02 and not args.span:
+        parser.error("--stage02 needs --span START END")
     prepare(args) if args.command == "prepare" else align(args)
 
 

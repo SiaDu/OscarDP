@@ -232,14 +232,33 @@ def fit_track(args, timeline, track_id, character, size, commit, log_dir):
             "runtime_s": round(time.time() - started, 1), "shape": [round(float(v), 6) for v in shape]}, rows
 
 
+def measurement_timeline(measurement, movie_id, sequence_id):
+    """The part of a Stage06.2 timeline this module and face_regions read, built from one Stage05.4 run."""
+    table = pq.read_table(Path(measurement) / "frame_features.parquet", columns=["shot_id", "track_id"])
+    pairs = sorted(set(zip(table.column("shot_id").to_pylist(), table.column("track_id").to_pylist())))
+    shots = {}
+    for shot_id, track_id in pairs:
+        shots.setdefault(shot_id, []).append({"track_id": track_id})
+    return {"movie_id": movie_id, "sequence_id": sequence_id, "source": "stage05.4 measurement run",
+            "shots": [{"shot_id": s, "tracks": t, "stage05": {"measurement": str(measurement)}}
+                      for s, t in shots.items()]}
+
+
 def run(args):
     output = args.output_dir
     if output.exists():
         raise FileExistsError(output)
-    timeline = read(args.full_sequence / "sequence_gaze_timeline.json")
+    if args.full_sequence:
+        timeline_path = args.full_sequence / "sequence_gaze_timeline.json"
+        timeline = read(timeline_path)
+    else:
+        timeline_path = output / "sequence_tracks.json"
+        timeline = measurement_timeline(args.measurement, args.movie_id, args.sequence_id)
     people = {t["track_id"]: t["character"] for t in read(args.track_mapping)["tracks"]}
     commit = subprocess.check_output(["git", "-C", str(args.pixel3dmm), "rev-parse", "HEAD"], text=True).strip()
     output.mkdir(parents=True)
+    if not args.full_sequence:
+        timeline_path.write_text(json.dumps(timeline, indent=1))
     log_dir = output / "logs"
     log_dir.mkdir()
     size = video_size(args.video)
@@ -259,8 +278,7 @@ def run(args):
     provenance = {
         "schema_version": VERSION, "movie_id": timeline["movie_id"], "sequence_id": timeline["sequence_id"],
         "human_verified": False, "video": {"path": str(args.video), "size": args.video.stat().st_size},
-        "sources": {"timeline": str(args.full_sequence / "sequence_gaze_timeline.json"),
-                    "track_mapping": str(args.track_mapping)},
+        "sources": {"timeline": str(timeline_path), "track_mapping": str(args.track_mapping)},
         "pixel3dmm": {"code": str(args.pixel3dmm), "commit": commit, "conda_env": args.env,
                       "sha256": {w: sha256_file(args.pixel3dmm / w) for w in WEIGHTS}},
         "parameters": {"CROP_MARGIN": CROP_MARGIN, "MIN_FRAMES": MIN_FRAMES, "MIN_SIDE": MIN_SIDE, "euler": EULER,
@@ -282,7 +300,11 @@ def run(args):
 def main():
     home = Path.home()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--full-sequence", required=True, type=Path, help="Stage06.2 full_sequence directory")
+    src = parser.add_mutually_exclusive_group(required=True)
+    src.add_argument("--full-sequence", type=Path, help="Stage06.2 full_sequence directory")
+    src.add_argument("--measurement", type=Path, help="Stage05.4 run (frame_features.parquet); needs --sequence-id")
+    parser.add_argument("--movie-id", default="tt12300742")
+    parser.add_argument("--sequence-id", help="with --measurement")
     parser.add_argument("--track-mapping", required=True, type=Path, help="character_track_mapping.json")
     parser.add_argument("--tracks", required=True, nargs="+", help="track IDs to fit")
     parser.add_argument("--video", required=True, type=Path, help="source movie")
@@ -292,7 +314,10 @@ def main():
     parser.add_argument("--conda", type=Path, default=Path(shutil.which("conda") or home / "miniforge3/bin/conda"))
     parser.add_argument("--env", default="p3dmm")
     parser.add_argument("--memory-max", default="10G")
-    run(parser.parse_args())
+    args = parser.parse_args()
+    if args.measurement and not args.sequence_id:
+        parser.error("--measurement needs --sequence-id")
+    run(args)
 
 
 if __name__ == "__main__":
