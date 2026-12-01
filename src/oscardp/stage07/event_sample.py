@@ -4,18 +4,16 @@ Rows come from a `face_events` run (overlapping brow events already merged). The
 (eyelid, brow, mouth) and up to `--per-group` rows are drawn from each with a fixed seed, so the precision of each
 group can be estimated from a short review. Each clip runs from `--pad` seconds before the event to `--pad` after;
 a red frame marks the event window and the label names the machine's kind.
-
-Clips are film frames and stay in `reports/`.
 """
 
 import argparse
 import csv
 import json
-import random
-import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from oscardp.review_clips import clip
+from oscardp.review_clips import draw as draw_groups
 from oscardp.shots.transnet import sha256_file
 
 from .face_events import review_rows
@@ -23,7 +21,6 @@ from .face_events import review_rows
 VERSION = "stage07.event_sample.v1"
 GROUPS = {"eyelid": ("eyelid",), "brow": ("brow_raw", "brow_pitch_corrected", "forehead_wrinkle"),
           "mouth": ("corner_lift", "upper_lip", "lip_thickness", "protrusion")}
-FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 COLUMNS = ("sample_id", "clip", "group", "shot_id", "character", "kind", "channels", "start_s", "end_s",
            "event_in_clip_s", "speaking", "peak_z", "human_visible", "human_kind", "human_notes")
 
@@ -35,24 +32,7 @@ def group_of(row):
 
 def draw(rows, per_group, seed):
     """{group: (population, sample)}; the sample is in time order."""
-    rng = random.Random(seed)
-    out = {}
-    for g in GROUPS:
-        population = [r for r in rows if group_of(r) == g]
-        picked = rng.sample(population, min(per_group, len(population)))
-        out[g] = (len(population), sorted(picked, key=lambda r: r["start_s"]))
-    return out
-
-
-def clip(video, row, label, pad, path):
-    start = max(0., row["start_s"] - pad)
-    a, b = row["start_s"] - start, row["end_s"] - start
-    vf = (f"scale=960:-2,drawbox=x=0:y=0:w=iw:h=ih:color=red@0.9:t=10:enable='between(t,{a:.3f},{b:.3f})',"
-          f"drawtext=fontfile={FONT}:text='{label}':x=16:y=16:fontsize=28:fontcolor=white:box=1:boxcolor=black@0.6")
-    subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{b + pad:.3f}", "-i", str(video),
-                    "-vf", vf, "-c:v", "libx264", "-crf", "20", "-preset", "fast", "-c:a", "aac", "-b:a", "96k",
-                    "-y", str(path)], check=True)
-    return round(a, 2), round(b, 2)
+    return draw_groups(rows, group_of, GROUPS, per_group, seed)
 
 
 def readme(meta, sample):
@@ -90,7 +70,8 @@ def run(args):
                 n += 1
                 sid = f"s{n:02d}"
                 name = f"{sid}_{r['shot_id']}_{r['kind']}.mp4"
-                a, b = clip(args.video, r, f"{sid}  {r['kind']}", args.pad, staged / "clips" / name)
+                a, b = clip(args.video, r["start_s"], r["end_s"], f"{sid}  {r['kind']}", args.pad,
+                            staged / "clips" / name)
                 rows.append({"sample_id": sid, "clip": f"clips/{name}", "group": g, "shot_id": r["shot_id"],
                              "character": r["character"], "kind": r["kind"], "channels": r["channels"],
                              "start_s": round(r["start_s"], 3), "end_s": round(r["end_s"], 3),

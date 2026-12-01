@@ -3,16 +3,22 @@ import numpy as np
 import pytest
 
 from oscardp.stage05.performance_prepare import isolated_frame, track_span
-from oscardp.stage06_2.full_sequence import MOVIE, SEQUENCE, missing_intervals, shot_order, timeline_records
+from oscardp.stage06_2.full_sequence import MOVIE, SEQ006, missing_intervals, shot_order, timeline_records
 
 
-def test_sequence_requires_all_thirteen_stage04_shots():
+def test_seq006_requires_all_thirteen_stage04_shots():
     shots=[f"shot_{n:06d}" for n in range(211,224)]
-    sequence={"movie_id":MOVIE,"sequence_candidates":[{"sequence_id":SEQUENCE,"shot_ids":shots}]}
-    assert shot_order(sequence)[1]==shots
+    sequence={"movie_id":MOVIE,"sequence_candidates":[{"sequence_id":SEQ006,"shot_ids":shots}]}
+    assert shot_order(sequence,SEQ006)[1]==shots
     shots.pop()
     with pytest.raises(ValueError):
-        shot_order(sequence)
+        shot_order(sequence,SEQ006)
+
+
+def test_other_sequences_take_stage04_shots_as_given():
+    shots=["shot_000570","shot_000571"]
+    sequence={"movie_id":MOVIE,"sequence_candidates":[{"sequence_id":"seq_012","shot_ids":shots}]}
+    assert shot_order(sequence,"seq_012")[1]==shots
 
 
 def test_native_coordinate_isolation_is_per_track_and_blocks_overlap():

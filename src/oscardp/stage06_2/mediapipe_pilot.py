@@ -206,7 +206,8 @@ def write(path,data):
 
 def run(args, *, pictures=None):
     start=perf_counter()
-    args.movie_id,args.sequence_id="tt12300742","seq_006"
+    args.movie_id="tt12300742"
+    args.sequence_id=getattr(args,"sequence_id",None) or "seq_006"
     args.track_id=getattr(args,"track_id",None) or args.shot_id+"_track_001"
     output=getattr(args,"track_output",None) or args.output_dir/args.shot_id
     if output.exists():

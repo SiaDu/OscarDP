@@ -136,7 +136,8 @@ def run(source, output, focus_track=None, manual_note=None):
     if output.exists():
         raise FileExistsError(f"Output already exists: {output}")
     timeline = source/"sequence_gaze_timeline.json"
-    shots = read(timeline)["shots"]
+    doc = read(timeline)
+    shots = doc["shots"]
     entries = [(s,t) for s in shots for t in s["tracks"]]
     if focus_track and not any(t["track_id"]==focus_track and "stats" in t for _,t in entries):
         raise ValueError(f"Focus Track has no measurements: {focus_track}")
@@ -192,15 +193,15 @@ def run(source, output, focus_track=None, manual_note=None):
     })
     pq.write_table(table,output/"eye_observability_frames.parquet",compression="zstd")
     write_json(output/"input_sha256.json", hashes)
-    write_reports(output, shots, summary, comparisons, focus_track, manual_note)
+    write_reports(output, shots, summary, comparisons, focus_track, manual_note, doc["sequence_id"])
 
 
-def write_reports(output, shots, summary, comparisons, focus, note):
+def write_reports(output, shots, summary, comparisons, focus, note, sequence_id="seq_006"):
     old = sum(r["before_count"] for r in comparisons)
     new = sum(r["after_count"] for r in comparisons)
     long = [r for r in comparisons if (r["before_duration_s"] or 0)>MAX_BLINK_S]
     with (output/"eye_observability_summary.md").open("x",encoding="utf-8") as f:
-        f.write("# seq_006 · 眼部可观测性与 Blink QC\n\n"
+        f.write(f"# {sequence_id} · 眼部可观测性与 Blink QC\n\n"
                 f"原有 {old} 个 Blink 候选，复核后 {new} 个。旧长候选 {len(long)} 个，"
                 f"涉及 {len({r['shot_id'] for r in long})} 个 Shot。"
                 "左/右指画面中的左右眼。计数顺序为睁眼、闭眼、不可观测、证据不足。\n\n"

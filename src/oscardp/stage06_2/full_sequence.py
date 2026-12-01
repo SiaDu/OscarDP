@@ -1,4 +1,4 @@
-"""Assemble Bugonia seq_006 from saved and newly measured Stage05 Tracks."""
+"""Assemble a Bugonia sequence from newly measured Stage05 Tracks (seq_006 also reuses saved v1.4 Tracks)."""
 
 import argparse
 from collections import Counter
@@ -14,8 +14,8 @@ from .inputs import read
 from .review import decode_review_frames
 
 MOVIE = "tt12300742"
-SEQUENCE = "seq_006"
-REUSE = {"shot_000211","shot_000214","shot_000217"}
+SEQ006 = "seq_006"
+REUSE = {"shot_000211","shot_000214","shot_000217"}  # seq_006 only: saved v1.4 Tracks
 FOCUS = {
     "shot_000212":"原片复核：前景为 Michelle 的后脑，无法测量；Track 001 覆盖后面的 Teddy。",
     "shot_000218":"原片复核：Track 002 覆盖前景 Teddy；Track 003 在背景小脸位置只检测到 3 帧，Don 缺少连续数据。",
@@ -25,30 +25,30 @@ FOCUS = {
 }
 
 
-def shot_order(sequence):
+def shot_order(sequence, sequence_id):
     if sequence["movie_id"] != MOVIE:
         raise ValueError("Movie mismatch")
-    seq=next(s for s in sequence["sequence_candidates"] if s["sequence_id"]==SEQUENCE)
+    seq=next(s for s in sequence["sequence_candidates"] if s["sequence_id"]==sequence_id)
     shots=seq["shot_ids"]
-    if shots != [f"shot_{i:06d}" for i in range(211,224)]:
+    if sequence_id==SEQ006 and shots != [f"shot_{i:06d}" for i in range(211,224)]:
         raise ValueError("Stage04.3 did not provide the expected 13-shot contiguous sequence")
     return seq,shots
 
 
-def initial_coverage(args,shots,output):
+def initial_coverage(args,shots,output,reuse,focus):
     stage=Path(args.stage04).parent
     visual={s["shot_id"]:s for s in read(stage/f"Stage03_{MOVIE}.json")["shots"]}
     context={s["shot_id"]:s for s in read(args.stage04)["shots"]}
-    old=read(args.corrected/"face_tracks.json")["tracks"]
-    lines=["# seq_006 · 补跑前覆盖","",
+    old=read(args.corrected/"face_tracks.json")["tracks"] if reuse else []
+    lines=[f"# {args.sequence_id} · 补跑前覆盖","",
            "| Shot | Stage03／04 可见候选 | Stage05.2／05.3 | Stage05.4／05.5 | Stage06.2 | 待办／限制 |",
            "| --- | --- | --- | --- | --- | --- |"]
     for shot in shots:
-        note=FOCUS.get(shot,"人物名只作为上游视觉候选。")
+        note=focus.get(shot,"人物名只作为上游视觉候选。")
         names=sorted({r["character_name"] for r in context[shot]["character_candidates"] if r["character_name"]})
         seen=", ".join(names) or "未命名"
         seen += f"（{len(visual[shot]['subjects'])} 个 Stage03 可见主体条目）"
-        if shot in REUSE:
+        if shot in reuse:
             tids=[t["track_id"] for t in old if t["shot_id"]==shot]
             lines.append(f"| {shot} | {seen} | {', '.join(tids)}／身份未人工核验 | 已有连续测量与候选事件 | 已有 v1.4 | 复用，实验性边界待审。{note} |")
         else:
@@ -128,17 +128,20 @@ def summarize_track(shot,tid,out,shot_span):
 
 
 def run(args):
-    seq,shots=shot_order(read(args.sequences))
+    seq,shots=shot_order(read(args.sequences),args.sequence_id)
+    reuse,focus=(REUSE,FOCUS) if args.sequence_id==SEQ006 else (set(),{})
+    if reuse and not (args.corrected and args.reuse and args.reuse_positions):
+        raise ValueError("seq_006 needs --corrected, --reuse and --reuse-positions")
     stage01=read(args.stage04.parent/f"Stage01_{MOVIE}.json")
     bounds={r["shot_id"]:r["temporal"] for r in stage01["shots"]}
     contexts={r["shot_id"]:r["character_candidates"] for r in read(args.stage04)["shots"]}
     root=args.output_dir
     root.mkdir(parents=True,exist_ok=False)
-    initial_coverage(args,shots,root/"coverage_before.md")
+    initial_coverage(args,shots,root/"coverage_before.md",reuse,focus)
     assignments={}
-    corrected_tracks=read(args.corrected/"face_tracks.json")["tracks"]
-    legacy_stage05={"tracking":str(args.corrected)}
-    for key in read(args.reuse_positions/"shot_000211"/"gaze_states.json")["input_sha256"]:
+    corrected_tracks=read(args.corrected/"face_tracks.json")["tracks"] if reuse else []
+    legacy_stage05={"tracking":str(args.corrected)} if reuse else {}
+    for key in [] if not reuse else read(args.reuse_positions/"shot_000211"/"gaze_states.json")["input_sha256"]:
         for filename,stage in {"identity_clusters.json":"identity","track_measurements.json":"measurement",
                                "performance_events.json":"events"}.items():
             if Path(key).name==filename:
@@ -146,19 +149,19 @@ def run(args):
     for tracking,identity,measurement,events in args.batch:
         paths=tuple(map(Path,(tracking,identity,measurement,events)))
         for sid in read(paths[2]/"run_config.json")["selected_shot_ids"]:
-            if sid not in shots or sid in REUSE or sid in assignments:
+            if sid not in shots or sid in reuse or sid in assignments:
                 raise ValueError(f"Duplicate or out-of-scope measurement shot: {sid}")
             assignments[sid]=paths
-    event_runs={Path(legacy_stage05["events"]),*(paths[3] for paths in assignments.values())}
+    event_runs={*(paths[3] for paths in assignments.values()),*([Path(legacy_stage05["events"])] if reuse else [])}
     event_counts={p:Counter(r["track_id"] for r in read(p/"performance_events.json")["events"])
                   for p in event_runs}
     output_shots,timeline=[],[]
     for shot in shots:
         span=bounds[shot]
         entry={"shot_id":shot,"stage01_temporal":span,"visible_character_candidates":contexts[shot],
-               "reported_faces":[], "tracks":[],"focus_note":FOCUS.get(shot)}
+               "reported_faces":[], "tracks":[],"focus_note":focus.get(shot)}
         records=[]
-        if shot in REUSE:
+        if shot in reuse:
             tid=shot+"_track_001"
             dst=root/shot/tid
             dst.mkdir(parents=True)
@@ -203,7 +206,8 @@ def run(args):
                 intermediate=root/"stage06_2_numeric"/shot/tid
                 dst=root/shot/tid
                 dst.parent.mkdir(parents=True,exist_ok=True)
-                local=SimpleNamespace(shot_id=shot,track_id=tid,model=args.model,stage04=args.stage04,sequences=args.sequences,
+                local=SimpleNamespace(shot_id=shot,track_id=tid,sequence_id=args.sequence_id,model=args.model,
+                    stage04=args.stage04,sequences=args.sequences,
                     tracking_run=tracking,identity_run=identity,measurement_run=measurement,event_run=events,
                     track_output=intermediate,allow_partial=True,au_columns=au)
                 mp.run(local,pictures=pictures)
@@ -232,16 +236,16 @@ def run(args):
         output_shots.append(entry)
     timeline.sort(key=lambda e:(e["start_s"],e["end_s"],e["shot_id"],e["track_id"]))
     write_json(root/"sequence_gaze_timeline.json",{"schema_version":"stage06.2.sequence_observations.v1","movie_id":MOVIE,
-               "sequence_id":SEQUENCE,"sequence_start_s":seq.get("start_seconds"),"sequence_end_s":seq.get("end_seconds"),
+               "sequence_id":args.sequence_id,"sequence_start_s":seq.get("start_seconds"),"sequence_end_s":seq.get("end_seconds"),
                "human_verified":False,"shots":output_shots,"timeline":timeline,
                "limitations":["Events computed separately per Shot and Track.",
                "Reused corrected boundaries may overlap adjacent Stage01 frames; no cross-cut merging or interpolation."]})
-    write_summary(root,output_shots)
+    write_summary(root,output_shots,args.sequence_id)
 
 
-def write_summary(root,shots):
+def write_summary(root,shots,sequence_id):
     with (root/"sequence_summary.md").open("x",encoding="utf-8") as f:
-        f.write("# Bugonia seq_006 · Stage05 / Stage06.2\n\n"
+        f.write(f"# Bugonia {sequence_id} · Stage05 / Stage06.2\n\n"
                 "每行是一个 Track；候选身份均未人工确认。相同编号的身份聚类只在各自 Stage05.3 批次内有效。"
                 "旧纠偏边界和相邻 Stage01 边界可能有一帧重叠，各镜头独立计算。\n\n"
                 "| Shot | Track／状态 | 身份 | 眼位左／右 | OpenFace 原始 Pose／Gaze | 分析 Gaze | Stage05.5 候选 | 稳定 Gaze／Shift／Weak／Unknown | 代表帧／覆盖窗 |\n"
@@ -278,8 +282,11 @@ def write_summary(root,shots):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    for name in ("stage04","sequences","corrected","reuse","reuse-positions","model","output-dir"):
+    for name in ("stage04","sequences","model","output-dir"):
         parser.add_argument("--"+name,type=Path,required=True)
+    parser.add_argument("--sequence-id",default=SEQ006)
+    for name in ("corrected","reuse","reuse-positions"):
+        parser.add_argument("--"+name,type=Path,help="seq_006 only: saved v1.4 Tracks")
     parser.add_argument("--batch",action="append",nargs=4,default=[],metavar=("TRACKING","IDENTITY","MEASUREMENT","EVENTS"))
     run(parser.parse_args())
 
