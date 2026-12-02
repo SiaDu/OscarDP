@@ -88,12 +88,29 @@
 
 ## 下一步（建议顺序）
 
-1. 第三段素材做样本外检验：从 Stage04.3 的 17 个候选里选一段空间结构不同的（两人对话或有人走动），Stage05 跟踪 + 角色对应 → Stage06 v3 全默认、不调参；只请用户粗标约 8 个镜头（看对方 / 看别处，≥ 0.3 s 一段）。运行前确认序列。
+1. 第三段素材做样本外检验（进行中，seq_014，见下）：从 Stage04.3 的 17 个候选里选一段空间结构不同的（两人对话或有人走动），Stage05 跟踪 + 角色对应 → Stage06 v3 全默认、不调参；只请用户粗标约 8 个镜头（看对方 / 看别处，≥ 0.3 s 一段）。运行前确认序列。
 2. 特写机位偏移：在不用视线的前提下估计。可选：反打两条特写互为镜像的约束（两台机都在同一侧、偏角相近）；VGGT 只用画面里清晰的部分（遮掉脸和虚背景）重试；或用肩线/躯干朝向（座位面向桌心）。
 3. 头部位置：把锚以外清晰的多人镜头也作为锚；站立角色按时间分段定位（每段一个头）。
 4. 仰角：按注视者估计 UniGaze 的仰角偏差（只用几何，例如看自己盘子时的已知方向），再区分 DOWN 和看人。
 5. 输出互视（mutual gaze）、共同注意等关系（路线图里 Stage06 的剩余部分）。
 6. 新序列需要先有 Stage05 跟踪和角色–Track 对应；在整部片上运行前先征得用户同意。Stage07 仍以人工 `labels_001` 为输入。
+
+## seq_014 样本外检验（2026-12-02，进行中）
+
+用户选了 seq_014（Michelle 与 Don 两人，地下室，683–700，152 s）。照 seq_012 的设置跑 Stage05（640 宽跟踪
+→ 身份 → OpenFace → 事件 → full_sequence），角色对应由助手看 Track 中间帧完成（`mapping_001`，两条 5 帧短 Track
+未对应）。之后 Stage06 v3 全默认：`seq_014_scene3d_001`（锚 687；7 vggt、9 prior、1 unverified；无桌子），
+`gaze3d_001`，`raycast_001`。运行前修了一处通用性问题：Stage03 的 "basement worktable" 会让 scene3d 去找桌面和
+盘子，现在要求同时有餐具类物体。
+
+粗标表 `reports/stage06_3/tt12300742/seq_014/coarse_review_001`（种子 0，每个角色 4 行，共 66 s）：
+Michelle 687、689、691、697；Don 685、690、698、700。等用户填好后：`coarse_review labels` → `labels_001`，
+再 `score`（粗标模式）。
+
+计分后先查（不按标签调参）：Michelle 的特写里，VGGT 注册的 689/691/693 多判为看 Don，按反打先验放置的
+684/686/695/697/699 多判为 AWAY UP / LEFT；后段 Don 举枪走近，可能是固定头位的问题。
+
+脚本：`~/tools/pipeline_logs/seq014_stage05.sh`、`seq014_stage06.sh`（各约 10 分钟、6 分钟）。
 
 ## 运行环境
 
@@ -117,5 +134,6 @@
 | `src/oscardp/stage06_2/gaze3d.py`, `unigaze_runner.py` | UniGaze 逐帧 3D 视线 |
 | `src/oscardp/stage06_3/raycast.py` | 光线判定、平滑、`--refine` / `--grid` |
 | `src/oscardp/stage06_3/review_labels.py` | 审核表 `human_misses` 文字 → `gaze_labels.json` |
-| `src/oscardp/stage06_3/score.py` | 多方法按时间计分、`timeline.png` |
+| `src/oscardp/stage06_3/score.py` | 多方法按时间计分、`timeline.png`；粗标时 DOWN 并入 AWAY |
+| `src/oscardp/stage06_3/coarse_review.py` | 盲标粗标：按种子抽镜头、只带正片时间的片段、表 → 粗标 `gaze_labels.json` |
 | `tests/test_stage06_1_scene3d.py` 等 | 锚与成对集合、反打对象、先验放置、RANSAC、光线判定、标签解析、计分 |

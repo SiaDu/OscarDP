@@ -4,6 +4,9 @@ Human HOLD time is scored; MOVE and BLINK time (and CLOSED holds) is left out. C
 (the human's AWAY DOWN, e.g. the plate, and the machine's TABLE or AWAY DOWN) and AWAY (any other direction).
 A machine segment without a target (SHIFT, GAP, UNSURE, not judged) predicts nothing at that time.
 
+Coarse labels (`granularity: coarse`, from `coarse_review`) only say whether someone looks at a person, so DOWN is
+merged into AWAY for both sides.
+
 - coverage: share of human HOLD time the machine gives a class
 - accuracy: share of that predicted time where the class is right
 - strict: right time over all human HOLD time (unpredicted time counts as wrong)
@@ -54,6 +57,11 @@ def ratio(a, b):
 
 
 def score(labels, lookers):
+    coarse = labels.get("granularity") == "coarse"
+
+    def merged(cls):
+        return AWAY if coarse and cls == DOWN else cls
+
     machine = defaultdict(list)
     for looker in lookers:
         machine[looker["shot_id"], looker["character"]] += looker["segments"]
@@ -67,7 +75,7 @@ def score(labels, lookers):
         row = {"shot_id": track["shot_id"], "character": track["character"], "hold_s": 0., "predicted_s": 0.,
                "correct_s": 0.}
         for h in track["segments"]:
-            cls = human_class(h)
+            cls = merged(human_class(h))
             if cls is None:
                 continue
             n = int(round((h["end_s"] - h["start_s"]) / STEP_S))
@@ -76,7 +84,7 @@ def score(labels, lookers):
                 if any(a <= t < b for a, b in skip):
                     continue
                 m = at(segs, t)
-                guess = machine_class(m) if m else None
+                guess = merged(machine_class(m)) if m else None
                 row["hold_s"] += STEP_S
                 confusion[cls, guess or "-"] += STEP_S
                 if guess:
@@ -179,7 +187,8 @@ def run(args):
         runs[name] = {"file": str(path), "sha256": sha256_file(path), **score(labels, doc["lookers"])}
         docs[name] = doc
     doc = {"schema_version": VERSION, "movie_id": labels["movie_id"], "sequence_id": labels["sequence_id"],
-           "labels": sources["labels"], "step_s": STEP_S, "runs": runs}
+           "labels": sources["labels"], "granularity": labels.get("granularity", "fine"), "step_s": STEP_S,
+           "runs": runs}
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=f".{output.name}-", dir=output.parent) as temp:
         staged = Path(temp) / output.name

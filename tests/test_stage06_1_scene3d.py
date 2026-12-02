@@ -1,6 +1,6 @@
 import numpy as np
 
-from oscardp.stage06_1.scene3d import (choose_anchor, frame_sets, partner, pick_keyframes,
+from oscardp.stage06_1.scene3d import (choose_anchor, frame_sets, has_table, partner, pick_keyframes,
                                       place_by_prior, ransac_plane)
 
 
@@ -56,3 +56,12 @@ def test_prior_turns_the_camera_about_the_subject_onto_the_partner_line():
     v = out["center"] - L
     assert abs(np.linalg.norm(v) - 1.5) < 1e-9 and abs(v[2]) < 1e-9
     assert abs(np.degrees(np.arctan2(v[1], v[0]))) < 1e-6  # on the line from L toward P
+
+
+def test_table_needs_dining_objects():
+    shots = [{"shot_id": "a", "objects": [{"label": "basement worktable"}, {"label": "wooden beams"}]},
+             {"shot_id": "b", "objects": [{"label": "wood dining table with plates"}]},
+             {"shot_id": "c", "objects": [{"label": "plate of pasta"}]}]
+    assert has_table({"shots": shots}, {"a"}) == (False, ["basement worktable"])
+    assert has_table({"shots": shots}, {"b"})[0]
+    assert has_table({"shots": shots}, {"a", "c"})[0]

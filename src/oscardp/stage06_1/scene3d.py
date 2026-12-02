@@ -467,11 +467,17 @@ def summarise(world, anchor):
     return out
 
 
+DINING_WORDS = ("plate", "dish", "dining", "meal", "food", "bowl")
+
+
 def has_table(stage03, shot_ids):
+    """A dining table: Stage03 names a table and something to eat from. Plates are the only table targets, so a
+    worktable or desk without them is not searched."""
     data = stage03["shots"] if isinstance(stage03, dict) else stage03
-    labels = [o["label"] for s in data if s.get("shot_id") in shot_ids for o in s.get("objects", [])]
-    hits = sorted({x for x in labels if "table" in x.lower()})
-    return bool(hits), hits
+    labels = {o["label"] for s in data if s.get("shot_id") in shot_ids for o in s.get("objects", [])}
+    tables = {x for x in labels if "table" in x.lower()}
+    dining = {x for x in labels if any(w in x.lower() for w in DINING_WORDS)}
+    return bool(tables and dining), sorted(tables | dining)
 
 
 PLACEMENT_COLOURS = {"anchor": "#111111", "vggt": "#2c6fbb", "prior": "#e67e22", "unverified": "#aaaaaa"}

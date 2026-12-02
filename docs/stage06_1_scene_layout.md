@@ -18,7 +18,7 @@ uv --no-cache run --no-sync python -m oscardp.stage06_1.scene3d --timeline "$TL"
 | Registration | Every other shot goes through VGGT with the anchor's key frames, one pair at a time. Scale from face boxes (0.21 m). A shot is registered when each character it shows lands within 0.5 m of where the anchor puts that character |
 | Heads | Face box centre + VGGT depth, 0.10 m back along the ray; median over the anchor and the registered shots. A character the anchor shows only from behind is found with Keypoint R-CNN by elimination (one person box and one character left over) |
 | Close-ups | Face box at least 45% of the frame height: never placed by VGGT, because the blurred background lets a camera mirrored about the subject pass the head check. They keep VGGT's tilt and roll and are turned about the subject onto the line to the person in the reverse shot (nearest shot of another character; ties go to the closer shot size). Shots that fail the head check are placed the same way |
-| Table | Only when Stage03 lists a table: RANSAC plane through the anchor's depth below the heads. A plate is 0.30 m from its owner's foot point toward the table centre |
+| Table | Only when Stage03 lists a table and something to eat from (plate, dish, food…; a worktable alone does not count): RANSAC plane through the anchor's depth below the heads. A plate is 0.30 m from its owner's foot point toward the table centre |
 
 Outputs: `scene3d.json` (per-shot placement `anchor` / `vggt` / `prior` / `unverified`, residuals, reverse-shot partner,
 key frame cameras), `top_view.png`, `README.md`, plus the key frames, `vggt.npz` and person boxes for replay.

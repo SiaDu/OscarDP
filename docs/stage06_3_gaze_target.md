@@ -56,6 +56,24 @@ uv --no-cache run --no-sync python -m oscardp.stage06_3.score --labels $T/labels
 - 微微低头和看对面的人只差 10–20° 仰角，人工 DOWN 与人物在这里互混。
 - 头转过 90°（脸开始背向镜头）的帧仍只有约一半判对。只有两段、一位标注者。
 
+### 样本外：seq_014（Michelle 与 Don，地下室，683–700）
+
+全默认、不调参地跑完 Stage05 → v3（`seq_014_scene3d_001`，`gaze3d_001`，`raycast_001`）。锚是全景 687；
+Don 站着，比坐在地上的 Michelle 高约 1.0 m。等粗标（`coarse_review_001`）后计分。
+
+粗标（`coarse_review`）只问"有没有在看对方"，不显示机器结果：
+
+```sh
+T=reports/stage06_3/tt12300742/seq_014
+uv --no-cache run --no-sync python -m oscardp.stage06_3.coarse_review sheet --timeline $TL --mapping $MAP \
+  --video "$VIDEO" --output-dir $T/coarse_review_001          # 每个角色按种子抽 4 个镜头（脸 ≥ 2 s）
+uv --no-cache run --no-sync python -m oscardp.stage06_3.coarse_review labels --review $T/coarse_review_001 \
+  --output-dir $T/labels_001                                  # 填好的表 → gaze_labels.json（granularity: coarse）
+```
+
+审核人只填没看对方的时间段（可写 DOWN 等方向或另一个人名）和判断不了的时间段；其余时间算看对方。
+粗标计分时 DOWN 并入 AWAY。
+
 ## v2 · 主方向锚定 + 布局方位
 
 不求机位，只用相对方向。输入为 [Stage06.2 v2](stage06_2_gaze_direction.md) 的段、角色–Track 对应和 Stage06.1 俯视布局。
@@ -324,6 +342,8 @@ uv --no-cache run --no-sync python -m oscardp.stage06_3.behavior_pilot evaluate 
 - v3（2026-12-02）：3D 场景 + UniGaze 视线光线，seq_006 与 seq_012。第一版场景（`raycast_001`–`003`，`score_002`）也用
   VGGT 注册特写，背景虚的特写机位绕主体镜像后仍能通过头位检验，正反打判反；改为特写放在反打连线上（`raycast_004`–`006`）。
   另加 `review_labels`（审核表文字 → 标签）和 `score`（多方法按时间计分 + 时间线图）。
+- v3 样本外（2026-12-02）：seq_014 全默认运行；新增 `coarse_review`（盲标粗标）和 `score` 的粗标模式；
+  scene3d 只在 Stage03 同时有桌子和餐具时才找桌面（地下室工作台不算）。
 - v3 侧脸（2026-12-02）：gaze3d `--roll auto`，侧脸时 UniGaze 的裁剪保持直立（`gaze3d_004`，`raycast_008`，`score_004`）。
 - v2：主方向锚定 + 布局方位，只在 seq_006 定参。
 - v1.0–v1.4：pilot，见上节。
