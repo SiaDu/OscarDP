@@ -32,3 +32,45 @@ def test_coarse_labels_merge_down_into_away():
                 "segments": [{"start_s": 0, "end_s": 1, "target": "AWAY", "direction": "DOWN"}]}]
     assert score(labels, lookers)["overall"]["strict"] == 1.0
     assert score({**labels, "granularity": None}, lookers)["overall"]["strict"] == 0.0
+
+
+def test_yes_is_the_whole_shot():
+    assert [(s["start_s"], s["end_s"], s["target"]) for s in row_segments(row("YES"))] == [(10, 20, None)]
+    assert [(s["start_s"], s["end_s"], s["target"]) for s in row_segments(row("NO"))] == [(10, 20, "DON")]
+
+
+def test_fine_notes_win_over_columns(tmp_path):
+    import csv
+    import json
+    from types import SimpleNamespace
+
+    from oscardp.stage06_3.coarse_review import COLUMNS, labels as freeze
+    review = tmp_path / "coarse_review_001"
+    review.mkdir()
+    (review / "coarse_review.json").write_text(json.dumps({"movie_id": "m", "sequence_id": "seq"}))
+    rows = [{**row("HALF?"), "clip": "", "notes": "10-12 MIC-DON\n12-12.3 SHIFT+BLINK\n12.3-20 MIC-AWAY_DOWN(GUN)"},
+            {**row("YES", "eye closed or away_right"), "looker": "DON", "other": "MICHELLE", "clip": "", "notes": ""}]
+    with (review / "coarse_review.csv").open("w", newline="", encoding="utf-8-sig") as stream:
+        writer = csv.DictWriter(stream, fieldnames=COLUMNS)
+        writer.writeheader()
+        writer.writerows(rows)
+    freeze(SimpleNamespace(review=review, output_dir=tmp_path / "labels_001"))
+    doc = json.loads((tmp_path / "labels_001" / "gaze_labels.json").read_text())
+    fine, coarse = doc["tracks"]
+    assert doc["granularity"] == "mixed" and fine["granularity"] == "fine" and coarse["granularity"] == "coarse"
+    assert [(s["kind"], s["target"], s["form"]) for s in fine["segments"]] == [
+        ("HOLD", "DON", None), ("MOVE", None, None), ("HOLD", None, "DOWN")]
+    assert coarse["sheet_columns"] == "not_looking: YES; unsure: eye closed or away_right"
+    rows[0]["notes"] = "10-12 DON-MIC"
+    with pytest.raises(ValueError):
+        from oscardp.stage06_3.review_labels import parse_lines
+        parse_lines(rows[0]["notes"].splitlines(), "k", "MICHELLE")
+
+
+def test_coarse_flag_merges_fine_tracks():
+    labels = {"granularity": "fine", "tracks": [{"shot_id": "s", "character": "MICHELLE", "status": "annotated",
+              "segments": [{"kind": "HOLD", "start_s": 0, "end_s": 1, "target": None, "form": "DOWN"}]}]}
+    lookers = [{"shot_id": "s", "character": "MICHELLE",
+                "segments": [{"start_s": 0, "end_s": 1, "target": "AWAY", "direction": "LEFT"}]}]
+    assert score(labels, lookers)["overall"]["strict"] == 0.0
+    assert score(labels, lookers, coarse=True)["overall"]["strict"] == 1.0

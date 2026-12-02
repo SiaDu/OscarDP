@@ -5,12 +5,17 @@
 output is shown. In `coarse_review.csv` the reviewer writes, per row, only when the looker is NOT looking at
 another person (`not_looking`) and stretches they cannot judge (`unsure`), as `start-end` movie seconds,
 separated by `;` or new lines, each ≥ 0.3 s; blinks are ignored. A word after a range (DOWN, UP, LEFT, RIGHT) is
-kept as the direction. A different person can be named after a range (`4530.2-4531.0 TEDDY`).
+kept as the direction. A different person can be named after a range (`4530.2-4531.0 TEDDY`). A bare `YES` in
+`not_looking` means the whole shot; `NO` or other text without ranges is kept as a note.
 
-`labels` turns the filled sheet into `gaze_labels.json` (stage06.3.gaze_labels.v1, `granularity: coarse`): the
-row's span is a HOLD on the other person (the only other mapped character; with more, every looked-at person must be
-written), minus `not_looking` (HOLD AWAY, or the named person), minus `unsure` (left out). `score` then merges DOWN
-into AWAY for coarse labels.
+A reviewer may instead write fine lines in `notes`, one per piece, in the `review_labels` format
+(`4559.64-4561.05 MIC-DON`, `BLINK`, `SHIFT`, `MIC-AWAY_DOWN`). A row with such lines is taken from them alone and
+marked `granularity: fine`.
+
+`labels` turns the filled sheet into `gaze_labels.json` (stage06.3.gaze_labels.v1). A coarse row's span is a HOLD
+on the other person (the only other mapped character; with more, every looked-at person must be written), minus
+`not_looking` (HOLD AWAY, or the named person), minus `unsure` (left out). Each track records its `granularity`;
+`score` merges DOWN into AWAY for coarse tracks.
 """
 
 import argparse
@@ -27,7 +32,7 @@ from oscardp.stage06_2.evidence_replay import write_json
 from oscardp.stage06_2.face_boxes import FPS, boxes, shots
 from oscardp.stage06_2.inputs import read
 
-from .review_labels import NAMES
+from .review_labels import LINE, NAMES, parse_lines
 from .shot_review import time_text
 
 VERSION = "stage06.3.coarse_review.v1"
@@ -64,6 +69,8 @@ def row_segments(row):
     start, end, other = float(row["start_s"]), float(row["end_s"]), row["other"] or None
     marks = [(a, b, "AWAY" if (w is None or w in DIRECTIONS) else w, w if w in DIRECTIONS else None)
              for a, b, w in ranges(row["not_looking"])]
+    if not marks and (row["not_looking"] or "").strip().upper() == "YES":
+        marks = [(start, end, "AWAY", None)]
     marks += [(a, b, None, None) for a, b, _ in ranges(row["unsure"])]
     cuts = sorted({start, end, *(min(max(x, start), end) for a, b, *_ in marks for x in (a, b))})
     out = []
@@ -151,20 +158,28 @@ def labels(args):
     tracks = []
     for row in rows:
         key = f"{row['shot_id']}_{row['looker'].lower()}"
-        segs = row_segments(row)
-        for n, s in enumerate(segs, 1):
-            s.update(segment_id=f"{key}_c{n:03d}", blink=False, certainty=None, form_text=None, notes=None)
+        lines = [ln for ln in (row.get("notes") or "").splitlines() if ln.strip()]
+        if any(LINE.match(ln) for ln in lines):
+            granularity, segs, notes = "fine", parse_lines(lines, key, row["looker"]), None
+        else:
+            granularity, segs, notes = "coarse", row_segments(row), row.get("notes") or None
+            for n, s in enumerate(segs, 1):
+                s.update(segment_id=f"{key}_c{n:03d}", blink=False, certainty=None, form_text=None, notes=None)
+        said = "; ".join(f"{c}: {row[c].strip()}" for c in ("not_looking", "unsure") if (row.get(c) or "").strip())
         tracks.append({"track_key": key, "shot_id": row["shot_id"], "character": row["looker"], "status": "annotated",
-                       "reason": None, "notes": row.get("notes") or None, "segments": segs})
+                       "reason": None, "granularity": granularity, "sheet_columns": said or None, "notes": notes,
+                       "segments": segs})
+    kinds = {t["granularity"] for t in tracks}
     sheet_path = args.review / "coarse_review.csv"
     doc = {"schema_version": LABELS_VERSION, "movie_id": meta["movie_id"], "sequence_id": meta["sequence_id"],
-           "human_verified": True, "granularity": "coarse", "label_source": "coarse_review",
+           "human_verified": True, "granularity": kinds.pop() if len(kinds) == 1 else "mixed",
+           "label_source": "coarse_review",
            "time_basis": "movie seconds", "direction_frame": "looker's own left / right",
            "sources": {"sheet": {"file": str(sheet_path), "sha256": sha256_file(sheet_path)}},
            "corrections": [], "shots": sorted({r["shot_id"] for r in rows}), "tracks": tracks}
     output.mkdir(parents=True, exist_ok=False)
     write_json(output / "gaze_labels.json", doc)
-    print(f"{len(tracks)} coarse tracks → {output}")
+    print(f"{len(tracks)} tracks ({doc['granularity']}) → {output}")
 
 
 def main():

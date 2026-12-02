@@ -4,8 +4,8 @@ Human HOLD time is scored; MOVE and BLINK time (and CLOSED holds) is left out. C
 (the human's AWAY DOWN, e.g. the plate, and the machine's TABLE or AWAY DOWN) and AWAY (any other direction).
 A machine segment without a target (SHIFT, GAP, UNSURE, not judged) predicts nothing at that time.
 
-Coarse labels (`granularity: coarse`, from `coarse_review`) only say whether someone looks at a person, so DOWN is
-merged into AWAY for both sides.
+Coarse labels (`granularity: coarse` on the file or the track, from `coarse_review`) only say whether someone looks
+at a person, so DOWN is merged into AWAY for both sides. `--coarse` merges DOWN into AWAY for every track.
 
 - coverage: share of human HOLD time the machine gives a class
 - accuracy: share of that predicted time where the class is right
@@ -56,11 +56,10 @@ def ratio(a, b):
     return round(a / b, 3) if b else None
 
 
-def score(labels, lookers):
-    coarse = labels.get("granularity") == "coarse"
-
-    def merged(cls):
-        return AWAY if coarse and cls == DOWN else cls
+def score(labels, lookers, coarse=False):
+    def merged(cls, track):
+        down = coarse or track.get("granularity", labels.get("granularity")) == "coarse"
+        return AWAY if down and cls == DOWN else cls
 
     machine = defaultdict(list)
     for looker in lookers:
@@ -75,7 +74,7 @@ def score(labels, lookers):
         row = {"shot_id": track["shot_id"], "character": track["character"], "hold_s": 0., "predicted_s": 0.,
                "correct_s": 0.}
         for h in track["segments"]:
-            cls = merged(human_class(h))
+            cls = merged(human_class(h), track)
             if cls is None:
                 continue
             n = int(round((h["end_s"] - h["start_s"]) / STEP_S))
@@ -84,7 +83,7 @@ def score(labels, lookers):
                 if any(a <= t < b for a, b in skip):
                     continue
                 m = at(segs, t)
-                guess = merged(machine_class(m)) if m else None
+                guess = merged(machine_class(m), track) if m else None
                 row["hold_s"] += STEP_S
                 confusion[cls, guess or "-"] += STEP_S
                 if guess:
@@ -114,7 +113,8 @@ def score(labels, lookers):
 
 def readme(doc):
     lines = [f"# {doc['sequence_id']} · gaze target scores ({VERSION})", "",
-             f"Labels: `{doc['labels']['file']}`. Human HOLD time only; MOVE and BLINK left out.", "",
+             f"Labels: `{doc['labels']['file']}`. Human HOLD time only; MOVE and BLINK left out. "
+             f"DOWN merged into AWAY: {doc['down_merged_into_away']}.", "",
              "| Run | HOLD s | Coverage | Accuracy | Strict | Person acc. | DOWN strict | AWAY strict |",
              "| --- | --- | --- | --- | --- | --- | --- | --- |"]
     for name, r in doc["runs"].items():
@@ -184,10 +184,11 @@ def run(args):
         doc = read(path)
         if doc["sequence_id"] != labels["sequence_id"]:
             raise ValueError(f"{path}: sequence {doc['sequence_id']} is not {labels['sequence_id']}")
-        runs[name] = {"file": str(path), "sha256": sha256_file(path), **score(labels, doc["lookers"])}
+        runs[name] = {"file": str(path), "sha256": sha256_file(path), **score(labels, doc["lookers"], args.coarse)}
         docs[name] = doc
     doc = {"schema_version": VERSION, "movie_id": labels["movie_id"], "sequence_id": labels["sequence_id"],
-           "labels": sources["labels"], "granularity": labels.get("granularity", "fine"), "step_s": STEP_S,
+           "labels": sources["labels"], "granularity": labels.get("granularity", "fine"),
+           "down_merged_into_away": "all tracks" if args.coarse else "coarse tracks", "step_s": STEP_S,
            "runs": runs}
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=f".{output.name}-", dir=output.parent) as temp:
@@ -207,6 +208,7 @@ def main():
     parser.add_argument("--labels", required=True, type=Path, help="gaze_labels.json")
     parser.add_argument("--run", required=True, action="append", help="name=path/to/gaze_targets.json (repeatable)")
     parser.add_argument("--output-dir", required=True, type=Path)
+    parser.add_argument("--coarse", action="store_true", help="merge DOWN into AWAY for every track")
     run(parser.parse_args())
 
 

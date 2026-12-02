@@ -9,6 +9,8 @@ def test_free_text_labels_become_gaze_label_pieces():
     assert parse_label("TED-AWAR_SMALL_LEFT")[2] == "LEFT"
     assert parse_label("SHIFT+BLINK") == ("MOVE", None, None, None, True)
     assert parse_label("HALF_BLINK")[0] == "BLINK"
+    assert parse_label("MIC-DON")[:3] == ("HOLD", "DON", None)
+    assert parse_label("DON-MIC")[:3] == ("HOLD", "MICHELLE", None)
     assert parse_label("  ") is None
 
 

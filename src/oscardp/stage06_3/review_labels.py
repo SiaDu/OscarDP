@@ -18,13 +18,14 @@ from oscardp.shots.transnet import sha256_file
 from oscardp.stage06_2.evidence_replay import write_json
 
 VERSION = "stage06.3.gaze_labels.v1"
-NAMES = {"MI": "MICHELLE", "MICHELLE": "MICHELLE", "TED": "TEDDY", "TEDDY": "TEDDY", "DON": "DON"}
+NAMES = {"MI": "MICHELLE", "MIC": "MICHELLE", "MICHELLE": "MICHELLE", "TED": "TEDDY", "TEDDY": "TEDDY", "DON": "DON"}
 LINE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*(.*)$")
-GAZE = re.compile(r"^(MICHELLE|TEDDY|DON|MI|TED)\s*(?:->|-|_)\s*(.*)$")
+GAZE = re.compile(r"^(MICHELLE|TEDDY|DON|MIC|MI|TED)\s*(?:->|-|_)\s*(.*)$")
 
 
-def parse_label(text):
-    """Free text → (kind, target, form, form_text, blink), or None for an empty label."""
+def parse_label(text, looker=None):
+    """Free text → (kind, target, form, form_text, blink), or None for an empty label. A named looker other than
+    `looker` is an error."""
     raw = text.strip()
     upper = raw.upper()
     notes = " ".join(re.findall(r"\((.*?)\)", raw)) or None
@@ -35,12 +36,15 @@ def parse_label(text):
         blink = "BLINK" in core
         return ("MOVE" if "SHIFT" in core else "BLINK"), None, None, notes, blink
     m = GAZE.match(core)
-    looker, rest = (NAMES[m.group(1)], m.group(2).strip()) if m else (None, core)
+    named, rest = (NAMES[m.group(1)], m.group(2).strip()) if m else (None, core)
+    if looker and named and named != looker:
+        raise ValueError(f"{text!r}: looker is not {looker}")
+    looker = looker or named
     if rest.startswith(("AWAY", "AWAR")):
         form = ("DOWN" if "DOWN" in rest else "UP" if "UP" in rest else "LEFT" if "LEFT" in rest
                 else "RIGHT" if "RIGHT" in rest else "FRONT")
         return "HOLD", None, form, " ".join(x for x in (rest, notes) if x), False
-    for key in ("MICHELLE", "TEDDY", "DON", "MI", "TED"):
+    for key in ("MICHELLE", "TEDDY", "DON", "MIC", "MI", "TED"):
         if rest.startswith(key):
             if looker and NAMES[key] == looker:
                 raise ValueError(f"{text!r}: looker looks at self")
@@ -54,6 +58,24 @@ def looker_of(lookers_cell):
     return names[0] if len(names) == 1 else None
 
 
+def parse_lines(lines, key, looker=None):
+    """`start-end LABEL` lines of one looker → MOVE / HOLD / BLINK segments."""
+    segments = []
+    for n, line in enumerate(lines, 1):
+        m = LINE.match(line)
+        if not m:
+            raise ValueError(f"{key} line {n}: {line!r}")
+        parsed = parse_label(m.group(3), looker)
+        if parsed is None:
+            continue
+        kind, target, form, form_text, blink = parsed
+        segments.append({"segment_id": f"{key}_g{len(segments) + 1:03d}", "kind": kind,
+                         "start_s": float(m.group(1)), "end_s": float(m.group(2)), "target": target,
+                         "form": form, "form_text": form_text, "blink": blink, "certainty": None,
+                         "notes": m.group(3).strip(), "sheet_lines": [n]})
+    return segments
+
+
 def build(rows):
     shots, tracks = [], []
     for row in rows:
@@ -65,19 +87,7 @@ def build(rows):
         if character is None:
             raise ValueError(f"{row['shot_id']}: labels without a single looker")
         key = f"{row['shot_id']}_{character.lower()}"
-        segments = []
-        for n, line in enumerate(lines, 1):
-            m = LINE.match(line)
-            if not m:
-                raise ValueError(f"{row['shot_id']} line {n}: {line!r}")
-            parsed = parse_label(m.group(3))
-            if parsed is None:
-                continue
-            kind, target, form, form_text, blink = parsed
-            segments.append({"segment_id": f"{key}_g{len(segments) + 1:03d}", "kind": kind,
-                             "start_s": float(m.group(1)), "end_s": float(m.group(2)), "target": target,
-                             "form": form, "form_text": form_text, "blink": blink, "certainty": None,
-                             "notes": m.group(3).strip(), "sheet_lines": [n]})
+        segments = parse_lines(lines, key)
         tracks.append({"track_key": key, "shot_id": row["shot_id"], "character": character, "status": "annotated",
                        "reason": None, "segments": segments})
     return shots, tracks
