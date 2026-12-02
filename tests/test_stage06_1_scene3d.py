@@ -1,7 +1,7 @@
 import numpy as np
 
 from oscardp.stage06_1.scene3d import (choose_anchor, frame_sets, has_table, partner, pick_keyframes,
-                                      place_by_prior, ransac_plane)
+                                      place_by_prior, ransac_plane, register)
 
 
 def test_ransac_finds_a_near_horizontal_plane_among_clutter():
@@ -65,3 +65,19 @@ def test_table_needs_dining_objects():
     assert has_table({"shots": shots}, {"a"}) == (False, ["basement worktable"])
     assert has_table({"shots": shots}, {"b"})[0]
     assert has_table({"shots": shots}, {"a", "c"})[0]
+
+
+def test_a_single_seen_from_behind_its_partner_goes_to_the_prior():
+    up = np.array([0., -1., 0.])  # OpenCV axes: y down
+    D, M = np.array([0., 0., 2.]), np.array([0., 0.5, 4.])
+    anchor_cam = {"shot_id": "a", "up": up, "center": np.zeros(3)}
+    obs = [{"shot_id": "a", "character": "D", "head": D}, {"shot_id": "a", "character": "M", "head": M}]
+
+    def view(center):
+        return {"cams": [anchor_cam, {"shot_id": "s", "up": up, "center": np.array(center, float)}],
+                "obs": obs + [{"shot_id": "s", "character": "D", "head": D + [0.05, 0., 0.]}]}
+    front = register({"s": view([0.3, 0., 3.5])}, "a", {}, set())["s"]  # beside M, facing D
+    side = register({"s": view([1.5, 0., 2.2])}, "a", {}, set())["s"]  # off to D's side, still in front
+    behind = register({"s": view([0.1, 0., 0.])}, "a", {}, set())["s"]  # at the anchor, behind D
+    assert front["placement"] == side["placement"] == "vggt" and behind["placement"] == "prior"
+    assert front["side_deg"] < 15 and 60 < side["side_deg"] < 90 and behind["side_deg"] > 150

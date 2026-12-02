@@ -5,7 +5,10 @@ two; usually the wide shot). Its first key frame's camera is the world frame (Op
 
 - Registration: every other shot goes through VGGT (`vggt_runner.py`, conda env `vggt`) together with the anchor's
   key frames, one pair at a time. Scale comes from face boxes (FACE_HEIGHT_M). A shot is registered when each
-  character it shows lands within REGISTER_TOL_M of where the anchor puts that character ("vggt").
+  character it shows lands within REGISTER_TOL_M of where the anchor puts that character ("vggt"). A single (one
+  character) whose camera, seen from above at that character's head, is more than BEHIND_DEG from every other
+  located head is not registered: the camera sees the face, so it sits behind the subject only when VGGT has
+  mirrored it ("side_deg" records the smallest angle).
 - Heads: a face box gives a 3D face point (median depth of the inner box), pushed HEAD_DEPTH_M back along the view
   ray. A character the anchor shows only from behind (a person without a face box) is found with Keypoint R-CNN
   (`persons_runner.py`) when exactly one character and one person are left over. A head is the median of the anchor's
@@ -19,6 +22,8 @@ two; usually the wide shot). Its first key frame's camera is the world frame (Op
 - Up: mean camera up of the anchor and registered shots, refined by the table plane. Table (only when Stage03 lists
   a table): a RANSAC plane through the anchor's depth below the heads. Each plate lies PLATE_M from its owner's foot
   point toward the table centre.
+
+`--reuse` takes VGGT and person boxes from an earlier run of the same sequence instead of running them again.
 
 The result is machine geometry, not reviewed.
 """
@@ -38,10 +43,11 @@ from oscardp.stage06_2.evidence_replay import write_json
 from oscardp.stage06_2.face_boxes import FPS, boxes, shots
 from oscardp.stage06_2.inputs import read
 
-VERSION = "stage06.1.scene3d.v2"
+VERSION = "stage06.1.scene3d.v3"
 FACE_HEIGHT_M = 0.21  # Stage05 face box height (brow to chin), metres
 HEAD_DEPTH_M = 0.10  # face surface (or back of the head) to head centre
 REGISTER_TOL_M = 0.5
+BEHIND_DEG = 90.0  # a single's camera this far round from every other head (top view, at the subject) is behind it
 CLOSEUP_FACE_SHARE = 0.45
 PLATE_M = 0.30  # head foot point to own plate, toward the table centre
 EYE_OVER_TABLE_M = 0.45  # fallback when no table plane is found
@@ -139,7 +145,11 @@ def run_persons(frames, staged, args):
     spec.write_text(json.dumps([{"key": f["key"], "path": f["path"]} for f in frames]), encoding="utf-8")
     out = staged / "persons.json"
     run_env("persons_runner.py", args, "--frames", spec, "--output", out)
-    doc = json.loads(out.read_text())
+    return read_persons(out)
+
+
+def read_persons(path):
+    doc = json.loads(Path(path).read_text())
     return {f["key"]: f["persons"] for f in doc["frames"]}, doc["model"]
 
 
@@ -258,6 +268,16 @@ def median_heads(obs):
     return {k: np.median(v, axis=0) for k, v in by.items()}
 
 
+def camera_side(view, anchor, shot_id, head, others):
+    """Smallest top-view angle, at `head`, between the shot's camera and any of the other heads (degrees)."""
+    up = unit(np.mean([c["up"] for c in view["cams"] if c["shot_id"] == anchor], axis=0))
+
+    def flat(v):
+        return unit(v - (v @ up) * up)
+    cam = flat(np.mean([c["center"] for c in view["cams"] if c["shot_id"] == shot_id], axis=0) - head)
+    return min(math.degrees(math.acos(max(-1., min(1., float(cam @ flat(o - head)))))) for o in others)
+
+
 def register(sets, anchor, extra, closeups):
     """Per shot: placement and residuals against the heads the anchor gives in the same VGGT set."""
     out = {}
@@ -267,11 +287,16 @@ def register(sets, anchor, extra, closeups):
         ref = median_heads([o for o in view["obs"] if o["shot_id"] == anchor]) | extra
         own = median_heads([o for o in view["obs"] if o["shot_id"] == name])
         residual = {c: round(float(np.linalg.norm(h - ref[c])), 3) for c, h in own.items() if c in ref}
+        side = None
+        if len(own) == 1 and len(ref) > 1:
+            (c, h), = own.items()
+            side = round(camera_side(view, anchor, name, h, [p for k, p in ref.items() if k != c]), 1)
         if not own or not residual:
             placement = "unverified"
         else:
-            placement = "vggt" if max(residual.values()) <= REGISTER_TOL_M and name not in closeups else "prior"
-        out[name] = {"placement": placement, "residual_m": residual, "closeup": name in closeups}
+            placement = "vggt" if (max(residual.values()) <= REGISTER_TOL_M and name not in closeups
+                                   and (side is None or side <= BEHIND_DEG)) else "prior"
+        out[name] = {"placement": placement, "residual_m": residual, "closeup": name in closeups, "side_deg": side}
     return out
 
 
@@ -540,11 +565,16 @@ def readme(doc):
     for k, p in s["people"].items():
         over = (s["table"] or {}).get("head_over_table_m", {}).get(k, "–")
         lines.append(f"| {k} | {p['source']} | {len(p['shots'])} | {p['observations']} | {p['spread_m']} | {over} |")
-    lines += ["", "| Shot | Placement | Residual m | Reverse-shot partner | Camera tilt ° |", "| --- | --- | --- | --- | --- |"]
+    lines += ["", f"Side °: a single's camera to the nearest other head, top view at the subject; above {BEHIND_DEG:.0f} "
+              "the camera is behind the subject and the shot goes to the prior.", "",
+              "| Shot | Placement | Residual m | Side ° | Reverse-shot partner | Camera tilt ° |",
+              "| --- | --- | --- | --- | --- | --- |"]
     for sid, sh in s["shots"].items():
         res = "; ".join(f"{c} {r}" for c, r in sh.get("residual_m", {}).items()) or "–"
         tilt = ", ".join(str(k["tilt_deg"]) for k in sh["keyframes"])
-        lines.append(f"| {sid} | {sh['placement']} | {res} | {sh.get('partner', '–')} | {tilt} |")
+        side = sh.get("side_deg")
+        lines.append(f"| {sid} | {sh['placement']} | {res} | {'–' if side is None else side} | "
+                     f"{sh.get('partner', '–')} | {tilt} |")
     return "\n".join(lines) + "\n"
 
 
@@ -565,25 +595,35 @@ def run(args):
     with TemporaryDirectory(prefix=f".{output.name}-", dir=output.parent) as temp:
         staged = Path(temp) / output.name
         staged.mkdir()
-        extract(args.video, frames, staged / "frames")
-        npz = run_vggt(frame_sets(frames, anchor), staged, args)
-        persons, person_model = None, None
         located = {c for f in frames if f["shot_id"] == anchor for c, _ in faces_at(faces, anchor, f["frame_index"])}
-        if {e["character"] for e in faces.values()} - located:
-            persons, person_model = run_persons([f for f in frames if f["shot_id"] == anchor], staged, args)
+        need_persons = bool({e["character"] for e in faces.values()} - located)
+        persons, person_model, reused = None, None, None
+        if args.reuse:
+            npz = dict(np.load(args.reuse / "vggt.npz"))
+            if set(npz["keys"].tolist()) != {f["key"] for f in frames}:
+                raise ValueError(f"{args.reuse}: key frames differ from this sequence's")
+            reused = {"dir": str(args.reuse), "vggt_npz_sha256": sha256_file(args.reuse / "vggt.npz")}
+            if need_persons:
+                persons, person_model = read_persons(args.reuse / "persons.json")
+        else:
+            extract(args.video, frames, staged / "frames")
+            npz = run_vggt(frame_sets(frames, anchor), staged, args)
+            if need_persons:
+                persons, person_model = run_persons([f for f in frames if f["shot_id"] == anchor], staged, args)
         world = build_world(npz, frames, faces, anchor, order, table, persons)
         scene = summarise(world, anchor)
         doc = {"schema_version": VERSION, "movie_id": timeline["movie_id"], "sequence_id": timeline["sequence_id"],
                "human_verified": False, "keyframes": len(frames), "table_objects_stage03": hits,
                "method": {"face_height_m": FACE_HEIGHT_M, "head_depth_m": HEAD_DEPTH_M,
-                          "register_tol_m": REGISTER_TOL_M, "closeup_face_share": CLOSEUP_FACE_SHARE, "plate_m": PLATE_M,
+                          "register_tol_m": REGISTER_TOL_M, "behind_deg": BEHIND_DEG,
+                          "closeup_face_share": CLOSEUP_FACE_SHARE, "plate_m": PLATE_M,
                           "eye_over_table_m": EYE_OVER_TABLE_M, "table_band_m": TABLE_BAND_M,
                           "table_radius_m": TABLE_RADIUS_M, "ransac_tol_m": RANSAC_TOL_M,
                           "model": str(npz["model"]), "person_model": person_model,
                           "axes": "world = anchor's first key frame camera (OpenCV axes), metres"},
                "sources": {name: {"file": str(p), "sha256": sha256_file(p)} for name, p in
                            (("timeline", args.timeline), ("mapping", args.mapping), ("stage03", args.stage03))}
-               | {"video": {"file": str(args.video)}},
+               | {"video": {"file": str(args.video)}} | ({"reused_vggt": reused} if reused else {}),
                "frames": [{k: f[k] for k in ("key", "shot_id", "frame_index")} for f in frames], "scene": scene}
         write_json(staged / "scene3d.json", doc)
         figure(scene, staged / "top_view.png")
@@ -609,6 +649,7 @@ def main():
     parser.add_argument("--vggt-model", default=str(Path.home() / "tools/vggt/weights/VGGT-1B"),
                         help="local VGGT weights folder or Hugging Face id")
     parser.add_argument("--memory", default="6G", help="MemoryMax for the VGGT and person-box processes")
+    parser.add_argument("--reuse", type=Path, help="earlier scene3d run of this sequence: take its vggt.npz and persons.json")
     run(parser.parse_args())
 
 

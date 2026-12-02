@@ -8,7 +8,8 @@ It feeds [Stage06.3 raycast](stage06_3_gaze_target.md). Machine geometry, not re
 ```sh
 uv --no-cache run --no-sync python -m oscardp.stage06_1.scene3d --timeline "$TL" --mapping "$MAP" \
   --stage03 "$MOVIE_DIR/Stage03_tt12300742.json" --video "$VIDEO" \
-  --output-dir reports/stage06_1/tt12300742/seq_012_scene3d_003
+  --output-dir reports/stage06_1/tt12300742/seq_012_scene3d_004 \
+  --reuse reports/stage06_1/tt12300742/seq_012_scene3d_003   # optional: take VGGT and person boxes from an earlier run
 ```
 
 | Step | Method |
@@ -17,7 +18,8 @@ uv --no-cache run --no-sync python -m oscardp.stage06_1.scene3d --timeline "$TL"
 | Anchor | The shot whose key frames show the most located characters (at least two; usually the wide shot). Its first key frame is the world frame, in metres |
 | Registration | Every other shot goes through VGGT with the anchor's key frames, one pair at a time. Scale from face boxes (0.21 m). A shot is registered when each character it shows lands within 0.5 m of where the anchor puts that character |
 | Heads | Face box centre + VGGT depth, 0.10 m back along the ray; median over the anchor and the registered shots. A character the anchor shows only from behind is found with Keypoint R-CNN by elimination (one person box and one character left over) |
-| Close-ups | Face box at least 45% of the frame height: never placed by VGGT, because the blurred background lets a camera mirrored about the subject pass the head check. They keep VGGT's tilt and roll and are turned about the subject onto the line to the person in the reverse shot (nearest shot of another character; ties go to the closer shot size). Shots that fail the head check are placed the same way |
+| Behind the subject | A single whose camera, in top view at the subject's head, is more than 90° from every other head is not registered: the camera sees the face, so it can only be there if VGGT mirrored it. `side_deg` records the angle. Correct singles reach 79°; mirrored ones 123–163° (seq_012 Michelle close-ups, seq_014 690) |
+| Close-ups | Face box at least 45% of the frame height: never placed by VGGT, because the blurred background lets a camera mirrored about the subject pass the head check. They keep VGGT's tilt and roll and are turned about the subject onto the line to the person in the reverse shot (nearest shot of another character; ties go to the closer shot size). Shots that fail either check are placed the same way |
 | Table | Only when Stage03 lists a table and something to eat from (plate, dish, food…; a worktable alone does not count): RANSAC plane through the anchor's depth below the heads. A plate is 0.30 m from its owner's foot point toward the table centre |
 
 Outputs: `scene3d.json` (per-shot placement `anchor` / `vggt` / `prior` / `unverified`, residuals, reverse-shot partner,
@@ -26,8 +28,11 @@ key frame cameras), `top_view.png`, `README.md`, plus the key frames, `vggt.npz`
 External: VGGT-1B in `~/tools/vggt` (conda env `vggt`, weights in `~/tools/vggt/weights`); Keypoint R-CNN weights in the
 torchvision cache. Both run under `systemd-run --scope -p MemoryMax=6G`.
 
-Limits: heads from small faces in the wide shot are off by about 0.2–0.5 m; a close-up's real offset from the eyeline
-(5–25°) is unknown; a sequence needs a shot with two located characters.
+Limits: heads from small faces in the wide shot are off by about 0.2–0.5 m. A close-up's real offset from the eyeline
+(5–45°) and its side are unknown. A camera mirrored left–right but still in front of the subject passes both checks
+(seq_014 700). A sequence needs a shot with two located characters.
+
+Changelog: v3 (2026-12-02) adds the behind-the-subject check and `--reuse`; seq_006 and seq_012 geometry is unchanged.
 
 ## Layout prototype (v1.x, VLM)
 
