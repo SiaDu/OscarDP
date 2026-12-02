@@ -2,6 +2,8 @@
 
 ## v3 · 3D 场景 + 3D 视线光线（当前）
 
+进度、设计决策、已知问题和下一步见 [交接文档](stage06_gaze3d_status.md)。
+
 每帧一条 3D 视线，从注视者的头射进序列的 3D 场景，取夹角最小的目标。没有"主方向 = 对话对象"的假设，每个角色同样判定。
 三步各写各的目录（场景 [Stage06.1 scene3d](stage06_1_scene_layout.md)，视线 [Stage06.2 gaze3d](stage06_2_gaze_direction.md)）：
 
