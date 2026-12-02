@@ -4,7 +4,8 @@ Face boxes come from the Stage05 tracking runs of the sequence (`face_boxes`); c
 scene3d run (VGGT intrinsics, median over a shot's key frames). `unigaze_runner.py` runs in conda env `unigaze`.
 Output `gaze_frames.parquet` has one row per face box: `gaze_x/y/z` (unit direction from the face toward what it
 looks at; camera axes x right, y down, z forward), the PnP head pose and face centre (mm, camera axes), and why a
-row has no gaze. Machine measurement, not reviewed.
+row has no gaze. v2 keeps the normalised face crop upright near profile (`--roll auto`, see `unigaze_runner`);
+v1 runs used the ETH-XGaze roll (`--roll eth`). Machine measurement, not reviewed.
 """
 
 import argparse
@@ -26,7 +27,7 @@ from oscardp.stage06_2.evidence_replay import write_json
 from .face_boxes import FPS, boxes
 from .inputs import read
 
-VERSION = "stage06.2.gaze3d.v1"
+VERSION = "stage06.2.gaze3d.v2"
 
 
 def camera_matrices(scene):
@@ -56,7 +57,7 @@ def run(args):
         subprocess.run(["systemd-run", "--user", "--scope", "-p", f"MemoryMax={args.memory}", "-p", "MemorySwapMax=0",
                         "nice", "-n", "19", str(args.conda), "run", "--no-capture-output", "-n", args.env, "python", str(runner),
                         "--faces", str(spec), "--output", str(raw), "--unigaze", str(args.unigaze),
-                        "--model", args.model], check=True)
+                        "--model", args.model, "--roll", args.roll], check=True)
         table = pq.read_table(raw)
         who = {k: e["character"] for k, e in faces.items()}
         chars = [who[(s, t)] for s, t in zip(table.column("shot_id").to_pylist(), table.column("track_id").to_pylist(),
@@ -68,7 +69,7 @@ def run(args):
         per_track = Counter((r["shot_id"], r["track_id"], r["character"], r["ok"]) for r in rows)
         reasons = Counter(r["reason"] for r in rows if not r["ok"])
         doc = {"schema_version": VERSION, "movie_id": timeline["movie_id"], "sequence_id": timeline["sequence_id"],
-               "human_verified": False, "model": args.model, "faces": len(rows),
+               "human_verified": False, "model": args.model, "crop_roll": args.roll, "faces": len(rows),
                "with_gaze": sum(r["ok"] for r in rows), "no_gaze_reasons": dict(reasons),
                "gaze_axes": "unit direction face → target, camera x right, y down, z forward",
                "sources": {"timeline": {"file": str(args.timeline), "sha256": sha256_file(args.timeline)},
@@ -77,7 +78,7 @@ def run(args):
                            "video": {"file": str(args.video)}, "unigaze": {"checkout": str(args.unigaze)}}}
         write_json(staged / "gaze3d.json", doc)
         lines = [f"# {doc['sequence_id']} · Stage06.2 gaze3d ({VERSION})", "",
-                 f"UniGaze `{args.model}` on {len(rows)} face boxes; {doc['with_gaze']} with gaze. "
+                 f"UniGaze `{args.model}` (crop roll `{args.roll}`) on {len(rows)} face boxes; {doc['with_gaze']} with gaze. "
                  f"No gaze: {dict(reasons)}. `unigaze_raw/` holds a few normalised face crops per Track.", "",
                  "| Shot | Track | Character | Faces | With gaze |", "| --- | --- | --- | --- | --- |"]
         tracks = sorted({k[:3] for k in per_track})
@@ -99,6 +100,9 @@ def main():
     parser.add_argument("--model", default="unigaze_h14_joint")
     parser.add_argument("--conda", type=Path, default=Path(shutil.which("conda") or Path.home() / "miniforge3/bin/conda"))
     parser.add_argument("--env", default="unigaze")
+    parser.add_argument("--roll", choices=("auto", "eth", "upright"), default="auto",
+                        help="normalised crop roll: ETH-XGaze, upright near profile (auto); ETH-XGaze only (eth); "
+                             "head down axis only (upright)")
     parser.add_argument("--memory", default="7G", help="MemoryMax for the UniGaze process")
     run(parser.parse_args())
 

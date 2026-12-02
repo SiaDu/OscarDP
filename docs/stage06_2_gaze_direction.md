@@ -7,7 +7,7 @@
 ```sh
 uv --no-cache run --no-sync python -m oscardp.stage06_2.gaze3d --timeline "$TL" --mapping "$MAP" \
   --scene3d reports/stage06_1/tt12300742/seq_012_scene3d_003 --video "$VIDEO" \
-  --output-dir reports/stage06_2/tt12300742/seq_012/gaze3d_002
+  --output-dir reports/stage06_2/tt12300742/seq_012/gaze3d_004
 ```
 
 | 步骤 | 做法 |
@@ -16,10 +16,11 @@ uv --no-cache run --no-sync python -m oscardp.stage06_2.gaze3d --timeline "$TL" 
 | 内参 | 每个镜头取 scene3d 关键帧 VGGT 内参的中位数 |
 | 头姿 | FAN 68 点（限定在人脸框内），6 个点对通用脸模型做 PnP |
 | 视线 | ETH-XGaze 归一化（焦距 960、距离 600 mm、224 px），UniGaze `unigaze_h14_joint`，再转回相机坐标 |
+| 裁剪滚转 `--roll` | ETH-XGaze 让两耳连线在裁剪图里水平；侧脸时这条轴几乎对着镜头，PnP 噪声会让裁剪转 70–180°。`auto`（默认）：两耳连线离视线 ≥ 30° 时照旧，≤ 10° 时用头部竖直轴让脸直立，中间线性过渡。`eth` 为原做法（`gaze3d_001/002`），`upright` 始终直立（`gaze3d_003`，会让仰拍的转头变差） |
 
 输出 `gaze_frames.parquet`（每帧一行：视线、归一化头姿、脸中心 mm、FAN 置信度）、`gaze3d.json`、README 和每个 Track 几张归一化预览。
 UniGaze 在 `~/tools/unigaze`（conda env `unigaze`），在 `systemd-run --scope -p MemoryMax=7G` 下运行。
-已核对：侧脸朝画面右时 x 为正，看盘子时仰角为负。局限：头偏 80° 以上（侧脸）不可靠；小幅眼动可能被头动带偏。
+已核对：侧脸朝画面右时 x 为正，看盘子时仰角为负。局限：头转过 90°（脸开始背向镜头）时仍不可靠；小幅眼动可能被头动带偏。
 
 ## v2 · 虹膜 + 头部方向，HOLD / SHIFT 切分（v2 目标判定用）
 

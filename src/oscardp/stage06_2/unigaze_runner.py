@@ -6,27 +6,70 @@ Run as `conda run -n unigaze python <this file> --faces faces.json --output gaze
 and a generic 3D face model give the head pose (PnP) in the shot's camera; the face is normalised as in ETH-XGaze
 (focal 960, distance 600 mm, 224 px) and UniGaze predicts gaze, which is turned back into the shot camera.
 `gaze_*` is the unit direction from the face toward what it looks at, camera axes x right, y down, z forward.
+
+Crop roll (`--roll`): ETH-XGaze keeps the head's ear-to-ear axis horizontal in the crop, which is what UniGaze was
+trained on. Near profile that axis points almost at the camera, so a few degrees of PnP noise turn the crop by up
+to 180° (median 70–90° at head turn ≥ 70° on Bugonia). `auto` (default) keeps the ETH-XGaze roll while the ear axis
+is at least EAR_DEG[1] from the line of sight, takes "down" from the head's own down axis (face upright) below
+EAR_DEG[0], and blends linearly in between. `eth` is the original; `upright` always uses the head's down axis, which
+moves turned faces seen from below or above out of the training distribution.
 """
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 
-import av
 import cv2
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
-import torch
 
 FOCAL_NORM, DISTANCE_NORM, ROI = 960, 600, (224, 224)
 MEAN, STD = np.array([0.485, 0.456, 0.406]), np.array([0.229, 0.224, 0.225])
 SIX = [36, 39, 42, 45, 31, 35]  # eye corners and nose wings in the 68-point scheme
+EAR_DEG = (10.0, 30.0)  # --roll auto: ear axis to line of sight, upright below the first, ETH-XGaze above the second
+
+
+def crop_frame(hR, center, roll="auto"):
+    """Rows right, down, forward of the normalised camera; forward points at the face centre (camera axes)."""
+    forward = np.asarray(center, float).reshape(3)
+    forward = forward / np.linalg.norm(forward)
+    eth = np.cross(forward, hR[:, 0])
+    upright = hR[:, 1] - (hR[:, 1] @ forward) * forward
+    upright /= np.linalg.norm(upright)
+    if roll == "eth":
+        down = eth
+    elif roll == "upright":
+        down = upright
+    else:
+        size = float(np.linalg.norm(eth))
+        ear = math.degrees(math.asin(min(1.0, size)))
+        w = min(1.0, max(0.0, (ear - EAR_DEG[0]) / (EAR_DEG[1] - EAR_DEG[0])))
+        if w > 0:
+            eth = eth / size * (1 if eth @ upright >= 0 else -1)  # ETH-XGaze turns faces past 90° upside down
+        down = w * eth + (1 - w) * upright
+    down = down / np.linalg.norm(down)
+    right = np.cross(down, forward)
+    right /= np.linalg.norm(right)
+    return np.stack([right, down, forward])
+
+
+def normalise(image, center, hR, cam, roll="auto"):
+    """ETH-XGaze data normalisation with a chosen crop roll → (crop, R camera → normalised, head pose in it)."""
+    center = np.asarray(center, float).reshape(3)
+    R = crop_frame(hR, center, roll)
+    cam_norm = np.array([[FOCAL_NORM, 0, ROI[0] / 2], [0, FOCAL_NORM, ROI[1] / 2], [0, 0, 1.0]])
+    S = np.diag([1.0, 1.0, DISTANCE_NORM / np.linalg.norm(center)])
+    W = cam_norm @ S @ R @ np.linalg.inv(cam)
+    return cv2.warpPerspective(image, W, ROI), R, R @ hR
 
 
 def frames_of(video, fps, wanted):
     """Yield (frame_index, BGR image) for the wanted frame indices, decoding once in time order."""
+    import av  # only in the unigaze env
+
     wanted = sorted(set(wanted))
     runs = []
     for index in wanted:
@@ -55,11 +98,14 @@ def main():
     parser.add_argument("--unigaze", required=True, help="UniGaze checkout (for gazelib and the face model)")
     parser.add_argument("--model", default="unigaze_h14_joint")
     parser.add_argument("--batch", type=int, default=32)
+    parser.add_argument("--roll", choices=("auto", "eth", "upright"), default="auto", help="crop roll reference")
     args = parser.parse_args()
+    import torch  # only in the unigaze env
+
     root = Path(args.unigaze) / "unigaze"
     sys.path.insert(0, str(root))
     from gazelib.gaze.gaze_utils import pitchyaw_to_vector
-    from gazelib.gaze.normalize import estimateHeadPose, normalize
+    from gazelib.gaze.normalize import estimateHeadPose
     from gazelib.label_transform import get_face_center_by_nose
     import face_alignment
     import unigaze
@@ -120,7 +166,7 @@ def main():
             if center[2, 0] <= 0:
                 row["reason"] = "face_behind_camera"
                 continue
-            img_n, R, hR_norm, _, _, _ = normalize(image, lm, FOCAL_NORM, DISTANCE_NORM, ROI, center, hr, ht, cam)
+            img_n, R, hR_norm = normalise(image, center, hR, cam, args.roll)
             head = np.degrees([np.arcsin(hR_norm[1, 2]), np.arctan2(hR_norm[0, 2], hR_norm[2, 2])])
             row.update(head_pitch_norm=float(head[0]), head_yaw_norm=float(head[1]),
                        face_x=float(center[0, 0]), face_y=float(center[1, 0]), face_z=float(center[2, 0]),

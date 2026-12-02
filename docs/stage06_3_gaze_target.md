@@ -11,14 +11,14 @@
 R=reports; M=tt12300742; seq=seq_012
 TL=$R/stage06_2/$M/$seq/full_sequence_001/sequence_gaze_timeline.json
 MAP=$R/stage06_3/$M/$seq/mapping_001/character_track_mapping.json
-SC=$R/stage06_1/$M/${seq}_scene3d_003; GZ=$R/stage06_2/$M/$seq/gaze3d_002; T=$R/stage06_3/$M/$seq
+SC=$R/stage06_1/$M/${seq}_scene3d_003; GZ=$R/stage06_2/$M/$seq/gaze3d_004; T=$R/stage06_3/$M/$seq
 uv --no-cache run --no-sync python -m oscardp.stage06_1.scene3d --timeline $TL --mapping $MAP \
   --stage03 "$MOVIE_DIR/Stage03_$M.json" --video "$VIDEO" --output-dir $SC
 uv --no-cache run --no-sync python -m oscardp.stage06_2.gaze3d --timeline $TL --mapping $MAP --scene3d $SC \
   --video "$VIDEO" --output-dir $GZ
-uv --no-cache run --no-sync python -m oscardp.stage06_3.raycast --scene3d $SC --gaze $GZ --output-dir $T/raycast_004
+uv --no-cache run --no-sync python -m oscardp.stage06_3.raycast --scene3d $SC --gaze $GZ --output-dir $T/raycast_008
 uv --no-cache run --no-sync python -m oscardp.stage06_3.score --labels $T/labels_001/gaze_labels.json \
-  --run raycast=$T/raycast_004/gaze_targets.json --output-dir $T/score_003
+  --run raycast=$T/raycast_008/gaze_targets.json --output-dir $T/score_004
 ```
 
 | 步骤 | 做法 |
@@ -32,16 +32,20 @@ uv --no-cache run --no-sync python -m oscardp.stage06_3.score --labels $T/labels
 `score` 按时间对人工 HOLD 计分（MOVE、BLINK 不计）：类别为人名、DOWN（人工 DOWN；机器 TABLE 或 AWAY DOWN）、AWAY。
 `timeline.png` 每个注视者一栏，人工一行，各方法各一行。
 
-### Bugonia 两段（`score_003`，对人工标签）
+### Bugonia 两段（`score_004`，对人工标签）
 
 | 序列 | 方法 | 覆盖 | 准确 | 严格 | 人物准确 | DOWN 严格 |
 | --- | --- | --- | --- | --- | --- | --- |
 | seq_012（74 s） | v2 主方向 | 0.864 | 0.522 | 0.450 | 0.865 | 0.064 |
-| | v3 `raycast_004` | 0.936 | 0.754 | 0.705 | 0.840 | 0.680 |
+| | v3 `raycast_004`（ETH-XGaze 裁剪滚转） | 0.936 | 0.754 | 0.705 | 0.840 | 0.680 |
+| | v3 `raycast_008`（auto 滚转） | 0.937 | 0.813 | 0.762 | 0.920 | 0.717 |
 | seq_006（119 s） | v2 主方向（参数在本段定） | 0.883 | 0.843 | 0.744 | 0.889 | 0.804 |
-| | v3 `raycast_004` | 0.954 | 0.796 | 0.759 | 0.852 | 0.938 |
+| | v3 `raycast_004`（ETH-XGaze 裁剪滚转） | 0.954 | 0.796 | 0.759 | 0.852 | 0.938 |
+| | v3 `raycast_008`（auto 滚转） | 0.954 | 0.789 | 0.752 | 0.843 | 0.938 |
 
-严格 = 判对的时间 / 全部人工 HOLD 时间。`--refine` 和 `--grid` 在两段上一升一降（见 `score_003/README.md`），只作对照。
+严格 = 判对的时间 / 全部人工 HOLD 时间。auto 滚转只改变侧脸帧（见 [gaze3d](stage06_2_gaze_direction.md)）：seq_012 的侧脸镜头
+570–572 判对时间从 6.0 s 到 10.2 s；seq_006 只有全景 222 里 Michelle 的 0.8 s 变化，那里受布局误差限制。
+`--refine` 和 `--grid`（基于 `gaze3d_002`）在两段上一升一降（见 `score_003/README.md`），只作对照。
 
 主要错误：
 
@@ -50,7 +54,7 @@ uv --no-cache run --no-sync python -m oscardp.stage06_3.score --labels $T/labels
 - 头的位置来自全景里的小脸（50–120 px）和 VGGT 深度，误差约 0.2–0.5 m。seq_006 中从 Michelle 看 Teddy 与 Don，
   布局给出约 52°，她的视线只差约 30°。
 - 微微低头和看对面的人只差 10–20° 仰角，人工 DOWN 与人物在这里互混。
-- UniGaze 在侧脸（头偏 80° 以上）不可靠。只有两段、一位标注者。
+- 头转过 90°（脸开始背向镜头）的帧仍只有约一半判对。只有两段、一位标注者。
 
 ## v2 · 主方向锚定 + 布局方位
 
@@ -320,5 +324,6 @@ uv --no-cache run --no-sync python -m oscardp.stage06_3.behavior_pilot evaluate 
 - v3（2026-12-02）：3D 场景 + UniGaze 视线光线，seq_006 与 seq_012。第一版场景（`raycast_001`–`003`，`score_002`）也用
   VGGT 注册特写，背景虚的特写机位绕主体镜像后仍能通过头位检验，正反打判反；改为特写放在反打连线上（`raycast_004`–`006`）。
   另加 `review_labels`（审核表文字 → 标签）和 `score`（多方法按时间计分 + 时间线图）。
+- v3 侧脸（2026-12-02）：gaze3d `--roll auto`，侧脸时 UniGaze 的裁剪保持直立（`gaze3d_004`，`raycast_008`，`score_004`）。
 - v2：主方向锚定 + 布局方位，只在 seq_006 定参。
 - v1.0–v1.4：pilot，见上节。
