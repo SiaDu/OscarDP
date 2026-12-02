@@ -13,7 +13,7 @@ Roadmap: `docs/pipeline_overview.md`. Stage specs and prompts: `docs/`.
 | 03 GPT visual annotation | prompt only | Bugonia (`tt12300742`) only |
 | 04, 04.1–04.3 Scene, character, objectives, sequence selection | prompts only | Bugonia only; assistant-authored prototypes |
 | 05 Face tracking, identity, OpenFace, events | `oscardp.stage05`, `oscardp.stage05_review` | Pilot on selected Bugonia shots; Pixel3DMM/FLAME pilot on shot 217 (external tool) |
-| 06.1 Scene layout · 06.2 In-shot head/eye · 06.3 Cross-shot gaze targets | `oscardp.stage06_1/2/3` | Pilot on Bugonia `seq_006` only. v2: iris + head direction (`stage06_2.direction`) and dominant-direction targets (`stage06_3.targets`), scored on human labels `labels_001`, which stay the Stage07 input; older pilot modules have seq_006-specific branches |
+| 06.1 Scene layout · 06.2 In-shot head/eye · 06.3 Cross-shot gaze targets | `oscardp.stage06_1/2/3` | Bugonia `seq_006` and `seq_012`. v3: VGGT scene anchored on the wide shot (`stage06_1.scene3d`), UniGaze 3D gaze (`stage06_2.gaze3d`), nearest-target ray casting (`stage06_3.raycast`), scored with `stage06_3.score` on human labels `labels_001`, which stay the Stage07 input. v2 (`stage06_2.direction`, `stage06_3.targets`) and older pilot modules have seq_006-specific branches |
 | 07 Affect & acting interpretation | `oscardp.stage07` | Bugonia `seq_006` end to end: speech-gated AU/head evidence, gaze statistics, interpretation prompts v1/v2, first human review; head-motion decomposition, generic articulation (ARTalk), FLAME region measures and face events checked against review marks |
 
 Do not start a new stage without an explicit request.
@@ -59,7 +59,8 @@ request, the modules above stay authoritative.
 **External tools.** Pixel3DMM runs outside the repo (`~/tools/pixel3dmm`, conda env `p3dmm`); its outputs and
 inputs live in `~/tools/pixel3dmm_work`. ARTalk (generic articulation) runs from `~/tools/artalk` in conda env `artalk`
 (Python 3.12, PyTorch 2.4.1, prebuilt pytorch3d); its weights stay in that checkout. Never copy its code, weights or FLAME files into the repo; `models/FLAME/`
-is git-ignored. Only derived results and provenance go to `reports/`.
+is git-ignored. VGGT (`~/tools/vggt`, env `vggt`, weights in its `weights/`) and UniGaze (`~/tools/unigaze`, env `unigaze`)
+run the same way; Keypoint R-CNN weights stay in the torchvision cache. Only derived results and provenance go to `reports/`.
 
 **Local machine.** The system is version-pinned: no apt/sudo upgrades or driver changes. RAM is 15 GB: run builds and
 heavy jobs with `MAX_JOBS ≤ 3` under `systemd-run --user --scope -p MemoryMax=… nice -n 19`.

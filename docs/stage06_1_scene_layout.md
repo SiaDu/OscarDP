@@ -1,4 +1,35 @@
-# Stage06.1 Scene Layout Prototype
+# Stage06.1 Scene
+
+## scene3d · coarse 3D scene from VGGT (current)
+
+A metric scene for one sequence: a camera per key frame, each character's head, the table and each diner's plate.
+It feeds [Stage06.3 raycast](stage06_3_gaze_target.md). Machine geometry, not reviewed.
+
+```sh
+uv --no-cache run --no-sync python -m oscardp.stage06_1.scene3d --timeline "$TL" --mapping "$MAP" \
+  --stage03 "$MOVIE_DIR/Stage03_tt12300742.json" --video "$VIDEO" \
+  --output-dir reports/stage06_1/tt12300742/seq_012_scene3d_003
+```
+
+| Step | Method |
+| --- | --- |
+| Key frames | 2 per shot (3 above 8 s), moved to the nearest frame with a mapped face |
+| Anchor | The shot whose key frames show the most located characters (at least two; usually the wide shot). Its first key frame is the world frame, in metres |
+| Registration | Every other shot goes through VGGT with the anchor's key frames, one pair at a time. Scale from face boxes (0.21 m). A shot is registered when each character it shows lands within 0.5 m of where the anchor puts that character |
+| Heads | Face box centre + VGGT depth, 0.10 m back along the ray; median over the anchor and the registered shots. A character the anchor shows only from behind is found with Keypoint R-CNN by elimination (one person box and one character left over) |
+| Close-ups | Face box at least 45% of the frame height: never placed by VGGT, because the blurred background lets a camera mirrored about the subject pass the head check. They keep VGGT's tilt and roll and are turned about the subject onto the line to the person in the reverse shot (nearest shot of another character; ties go to the closer shot size). Shots that fail the head check are placed the same way |
+| Table | Only when Stage03 lists a table: RANSAC plane through the anchor's depth below the heads. A plate is 0.30 m from its owner's foot point toward the table centre |
+
+Outputs: `scene3d.json` (per-shot placement `anchor` / `vggt` / `prior` / `unverified`, residuals, reverse-shot partner,
+key frame cameras), `top_view.png`, `README.md`, plus the key frames, `vggt.npz` and person boxes for replay.
+
+External: VGGT-1B in `~/tools/vggt` (conda env `vggt`, weights in `~/tools/vggt/weights`); Keypoint R-CNN weights in the
+torchvision cache. Both run under `systemd-run --scope -p MemoryMax=6G`.
+
+Limits: heads from small faces in the wide shot are off by about 0.2–0.5 m; a close-up's real offset from the eyeline
+(5–25°) is unknown; a sequence needs a shot with two located characters.
+
+## Layout prototype (v1.x, VLM)
 
 This pilot uses the [Stage06.1 Prompt v1.0](prompts/stage06_1_scene_layout_prompt_v1.md)
 for a rough, reviewable layout. Stage04.3 supplies the sequence, global time and
@@ -43,7 +74,7 @@ checks the actual spatial claims. If inference is unavailable, stop after
 preparation. To repeat a preparation or render, choose a fresh output directory.
 This prototype uses only in-sequence shots as evidence.
 
-## Add v1.1 camera groups to an existing result
+### Add v1.1 camera groups to an existing result
 
 Use the [v1.1 prompt](prompts/stage06_1_scene_layout_prompt_v1_1.md) to compare
 actual images for possible repeated viewpoints. Save the resulting group
@@ -68,7 +99,7 @@ can also be rendered directly with `--candidate` and its inspected sheets.
 The SVG lists cameras without positions beside the map and draws a shooting
 arrow only when both the camera and its named subject have map positions.
 
-## Infer v1.2 camera regions
+### Infer v1.2 camera regions
 
 Use the [v1.2 prompt](prompts/stage06_1_scene_layout_prompt_v1_2.md) to classify
 visible clues. Save an object keyed by shot ID, with `layout_basis` and

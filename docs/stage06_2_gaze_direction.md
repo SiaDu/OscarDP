@@ -1,6 +1,27 @@
 # Stage06.2 镜头内视线方向
 
-## v2 · 虹膜 + 头部方向，HOLD / SHIFT 切分（当前）
+## gaze3d · UniGaze 逐帧 3D 视线（当前，供 Stage06.3 v3）
+
+每个已对应角色的人脸框、每一帧，给出相机坐标下的 3D 视线单位向量（x 右、y 下、z 前，从脸指向所看之处）。
+
+```sh
+uv --no-cache run --no-sync python -m oscardp.stage06_2.gaze3d --timeline "$TL" --mapping "$MAP" \
+  --scene3d reports/stage06_1/tt12300742/seq_012_scene3d_003 --video "$VIDEO" \
+  --output-dir reports/stage06_2/tt12300742/seq_012/gaze3d_002
+```
+
+| 步骤 | 做法 |
+| --- | --- |
+| 人脸框 | Stage05 跟踪框，经 `character_track_mapping.json` 对应到角色（`face_boxes.py`） |
+| 内参 | 每个镜头取 scene3d 关键帧 VGGT 内参的中位数 |
+| 头姿 | FAN 68 点（限定在人脸框内），6 个点对通用脸模型做 PnP |
+| 视线 | ETH-XGaze 归一化（焦距 960、距离 600 mm、224 px），UniGaze `unigaze_h14_joint`，再转回相机坐标 |
+
+输出 `gaze_frames.parquet`（每帧一行：视线、归一化头姿、脸中心 mm、FAN 置信度）、`gaze3d.json`、README 和每个 Track 几张归一化预览。
+UniGaze 在 `~/tools/unigaze`（conda env `unigaze`），在 `systemd-run --scope -p MemoryMax=7G` 下运行。
+已核对：侧脸朝画面右时 x 为正，看盘子时仰角为负。局限：头偏 80° 以上（侧脸）不可靠；小幅眼动可能被头动带偏。
+
+## v2 · 虹膜 + 头部方向，HOLD / SHIFT 切分（v2 目标判定用）
 
 逐 Track 读取已有的虹膜位置（OpenFace 拟合，眼角归一化）和最新的眼部可观测 QC，不重跑模型。
 

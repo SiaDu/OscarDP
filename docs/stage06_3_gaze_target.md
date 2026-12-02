@@ -1,6 +1,56 @@
 # Stage06.3 视线目标
 
-## v2 · 主方向锚定 + 布局方位（当前）
+## v3 · 3D 场景 + 3D 视线光线（当前）
+
+每帧一条 3D 视线，从注视者的头射进序列的 3D 场景，取夹角最小的目标。没有"主方向 = 对话对象"的假设，每个角色同样判定。
+三步各写各的目录（场景 [Stage06.1 scene3d](stage06_1_scene_layout.md)，视线 [Stage06.2 gaze3d](stage06_2_gaze_direction.md)）：
+
+```sh
+R=reports; M=tt12300742; seq=seq_012
+TL=$R/stage06_2/$M/$seq/full_sequence_001/sequence_gaze_timeline.json
+MAP=$R/stage06_3/$M/$seq/mapping_001/character_track_mapping.json
+SC=$R/stage06_1/$M/${seq}_scene3d_003; GZ=$R/stage06_2/$M/$seq/gaze3d_002; T=$R/stage06_3/$M/$seq
+uv --no-cache run --no-sync python -m oscardp.stage06_1.scene3d --timeline $TL --mapping $MAP \
+  --stage03 "$MOVIE_DIR/Stage03_$M.json" --video "$VIDEO" --output-dir $SC
+uv --no-cache run --no-sync python -m oscardp.stage06_2.gaze3d --timeline $TL --mapping $MAP --scene3d $SC \
+  --video "$VIDEO" --output-dir $GZ
+uv --no-cache run --no-sync python -m oscardp.stage06_3.raycast --scene3d $SC --gaze $GZ --output-dir $T/raycast_004
+uv --no-cache run --no-sync python -m oscardp.stage06_3.score --labels $T/labels_001/gaze_labels.json \
+  --run raycast=$T/raycast_004/gaze_targets.json --output-dir $T/score_003
+```
+
+| 步骤 | 做法 |
+| --- | --- |
+| 目标 | 其他角色的头；有桌子时加注视者自己的盘子（TABLE）。别人的盘子和桌心不作目标：隔桌看去它们只比对方的脸低约 10°，小于视线误差，算作看人 |
+| 接受 | 夹角 ≤ 20° 取最近目标。机位由反打先验放置的特写，朝向本身有约 20° 不确定，接受角放宽到 √(20² + 20²) ≈ 28° |
+| AWAY | 都不中时，仰角低于 −20° 为 DOWN，高于 20° 为 UP，否则 LEFT / RIGHT（注视者自己的左右） |
+| 平滑 | 5 帧众数；缺测超过 2 帧断段 |
+| 变体 | `--refine`：每个镜头、每个注视者一个偏移（已中目标帧的残差中位数）。`--grid`：只给先验机位找 ±25° 内让最多帧落到某个目标上的偏移 |
+
+`score` 按时间对人工 HOLD 计分（MOVE、BLINK 不计）：类别为人名、DOWN（人工 DOWN；机器 TABLE 或 AWAY DOWN）、AWAY。
+`timeline.png` 每个注视者一栏，人工一行，各方法各一行。
+
+### Bugonia 两段（`score_003`，对人工标签）
+
+| 序列 | 方法 | 覆盖 | 准确 | 严格 | 人物准确 | DOWN 严格 |
+| --- | --- | --- | --- | --- | --- | --- |
+| seq_012（74 s） | v2 主方向 | 0.864 | 0.522 | 0.450 | 0.865 | 0.064 |
+| | v3 `raycast_004` | 0.936 | 0.754 | 0.705 | 0.840 | 0.680 |
+| seq_006（119 s） | v2 主方向（参数在本段定） | 0.883 | 0.843 | 0.744 | 0.889 | 0.804 |
+| | v3 `raycast_004` | 0.954 | 0.796 | 0.759 | 0.852 | 0.938 |
+
+严格 = 判对的时间 / 全部人工 HOLD 时间。`--refine` 和 `--grid` 在两段上一升一降（见 `score_003/README.md`），只作对照。
+
+主要错误：
+
+- 特写机位偏离对方视线的真实角度未知（seq_006 的 Michelle 特写约 20°），只靠放宽的接受角吸收。
+- seq_012 从 Michelle 看，Teddy 与 Don 只差约 26°，误差超过 13° 就判错。
+- 头的位置来自全景里的小脸（50–120 px）和 VGGT 深度，误差约 0.2–0.5 m。seq_006 中从 Michelle 看 Teddy 与 Don，
+  布局给出约 52°，她的视线只差约 30°。
+- 微微低头和看对面的人只差 10–20° 仰角，人工 DOWN 与人物在这里互混。
+- UniGaze 在侧脸（头偏 80° 以上）不可靠。只有两段、一位标注者。
+
+## v2 · 主方向锚定 + 布局方位
 
 不求机位，只用相对方向。输入为 [Stage06.2 v2](stage06_2_gaze_direction.md) 的段、角色–Track 对应和 Stage06.1 俯视布局。
 
@@ -262,3 +312,11 @@ uv --no-cache run --no-sync python -m oscardp.stage06_3.behavior_pilot evaluate 
 不给 `--unit-labels` 时转写 v1.3 盲审标签。审核说明见 `pilot_007/review/README.md`。
 审核人最终没有填 `pilot_007` 的时间线，而是在 `pilot_006/review/units.csv` 上直接按 MOVE/HOLD 重标，见下节。
 
+
+## 更新记录
+
+- v3（2026-12-02）：3D 场景 + UniGaze 视线光线，seq_006 与 seq_012。第一版场景（`raycast_001`–`003`，`score_002`）也用
+  VGGT 注册特写，背景虚的特写机位绕主体镜像后仍能通过头位检验，正反打判反；改为特写放在反打连线上（`raycast_004`–`006`）。
+  另加 `review_labels`（审核表文字 → 标签）和 `score`（多方法按时间计分 + 时间线图）。
+- v2：主方向锚定 + 布局方位，只在 seq_006 定参。
+- v1.0–v1.4：pilot，见上节。
